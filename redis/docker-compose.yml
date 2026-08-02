@@ -1,0 +1,44 @@
+# =============================================================================
+# Redis 로컬 개발 환경용 Docker Compose 설정
+# .env 파일의 REDIS_PASSWORD 값을 사용하여 redis-server 컨테이너를 구성한다.
+# =============================================================================
+
+services:
+  redis:
+    # Redis 7.4 버전, alpine 기반 경량 이미지 사용 (이미지 크기 최소화)
+    image: redis:7.4-alpine
+    # 컨테이너 이름을 고정하여 docker ps, docker logs 등에서 식별하기 쉽게 함
+    container_name: redis-local
+    # 컨테이너가 비정상 종료되면 자동 재시작. 단, 사용자가 명시적으로 stop한 경우는 재시작하지 않음
+    restart: unless-stopped
+    ports:
+      # 호스트:컨테이너 포트 매핑. .env의 REDIS_PORT와 값을 일치시켜야 함
+      - "6379:6379"
+    # 컨테이너 시작 시 redis-server에 전달할 커맨드라인 옵션.
+    # 주의: command 값은 YAML 접힌 블록 스칼라(>)이므로 이 안에는 '#' 주석을 넣을 수 없다
+    # (넣으면 주석이 아니라 문자열 그대로 redis-server 인자로 전달되어 명령이 깨진다).
+    # 각 옵션에 대한 설명:
+    #   --requirepass ${REDIS_PASSWORD} : .env의 REDIS_PASSWORD를 인증 비밀번호로 설정 (미인증 접근 차단)
+    #   --appendonly yes                : AOF(Append Only File) 영속성 활성화. 재시작 시 데이터 유실 방지
+    #   --maxmemory 256mb               : 사용 가능한 최대 메모리를 256MB로 제한
+    #   --maxmemory-policy allkeys-lru  : 메모리 초과 시 모든 키 대상 LRU 방식으로 데이터 자동 축출(eviction)
+    command: >
+      redis-server
+      --requirepass ${REDIS_PASSWORD}
+      --appendonly yes
+      --maxmemory 256mb
+      --maxmemory-policy allkeys-lru
+    volumes:
+      # named volume을 컨테이너의 /data 디렉토리에 마운트하여
+      # AOF/RDB 파일을 컨테이너 재생성 이후에도 보존
+      - redis-data:/data
+    healthcheck:
+      # redis-cli로 인증 후 PING을 보내 응답(PONG) 여부로 컨테이너 상태 확인
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 5s   # 5초마다 헬스체크 실행
+      timeout: 3s    # 응답을 3초까지 대기, 초과 시 실패로 간주
+      retries: 5     # 5회 연속 실패 시 컨테이너를 unhealthy 상태로 표시
+
+volumes:
+  # redis-data 볼륨 정의. 실제 저장 위치는 Docker가 관리(named volume)
+  redis-data:
