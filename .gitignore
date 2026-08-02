@@ -2,6 +2,9 @@
 .env
 */.env
 
+# Claude Code용 개인 작업 메모 (레포 문서가 아님)
+CLAUDE.md
+
 # OS/에디터
 .DS_Store
 Thumbs.db
