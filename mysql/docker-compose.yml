@@ -1,0 +1,61 @@
+# =============================================================================
+# MySQL 로컬 개발 환경용 Docker Compose 설정
+# .env 파일의 값들을 사용하여 mysql 컨테이너를 구성한다.
+# =============================================================================
+
+services:
+  mysql:
+    # MySQL 8.4 (LTS) 사용
+    image: mysql:8.4
+    # 컨테이너 이름을 고정하여 docker ps, docker logs 등에서 식별하기 쉽게 함
+    container_name: mysql-local
+    # 컨테이너가 비정상 종료되면 자동 재시작. 단, 사용자가 명시적으로 stop한 경우는 재시작하지 않음
+    restart: unless-stopped
+    # mysqld에 전달할 서버 기본 문자셋/정렬(collation) 설정.
+    # MYSQL_DATABASE로 자동 생성되는 DB는 CREATE DATABASE에 별도 CHARACTER SET 절이 붙지 않기 때문에,
+    # 여기서 서버 기본값 자체를 utf8mb4로 바꿔둬야 그 DB도 utf8mb4로 생성된다.
+    # (테이블/컬럼 단위로 다른 문자셋을 쓰고 싶으면 CREATE TABLE 시 개별 지정 가능)
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_0900_ai_ci
+    # 컨테이너 내부 환경 변수. mysql 공식 이미지가 최초 기동(entrypoint 초기화) 시에만 읽어서
+    # root 비밀번호 설정, 데이터베이스/계정 생성을 자동으로 수행한다.
+    # 주의: 볼륨에 데이터가 이미 있는 상태(재기동)에서는 이 값들이 다시 적용되지 않는다
+    # (즉, 비밀번호를 바꾸고 싶으면 볼륨을 지우고 새로 초기화하거나 컨테이너 안에서 직접 변경해야 함)
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      # MYSQL_DATABASE_LOG는 mysql 이미지가 자체적으로 읽는 변수가 아니라,
+      # 아래 volumes로 마운트한 init/01-create-second-db.sh 스크립트가 컨테이너 내부에서
+      # 자기 자신의 환경 변수로 읽어 로그용 DB 생성 및 권한 부여에 사용한다.
+      MYSQL_DATABASE_LOG: ${MYSQL_DATABASE_LOG}
+    ports:
+      # 호스트:컨테이너 포트 매핑.
+      # 호스트에 네이티브 MySQL이 이미 3306을 쓰고 있어 충돌하므로,
+      # 컨테이너 내부는 기본값(3306) 그대로 두고 호스트 쪽만 .env의 MYSQL_PORT(3307)로 바꿔 매핑
+      - "${MYSQL_PORT}:3306"
+    volumes:
+      # named volume을 컨테이너의 /var/lib/mysql(MySQL 데이터 디렉토리)에 마운트하여
+      # 컨테이너 재생성 이후에도 데이터 보존
+      - mysql-data:/var/lib/mysql
+      # /docker-entrypoint-initdb.d/ 는 mysql 이미지 안에 원래부터 존재하는 폴더(기본은 비어있음).
+      # 이미지에 내장된 entrypoint 스크립트가 "데이터 디렉토리(mysql-data)가 완전히 비어있는
+      # 최초 기동"에만, 이 폴더 안의 파일을 전부 훑어서 파일명 순서(알파벳/숫자 순 정렬)대로 실행한다.
+      # 로컬 ./init 폴더를 여기에 그대로 덮어씌우는 것이므로, ./init 안에 파일을 몇 개를 넣든
+      # (예: 01-xxx.sh, 02-yyy.sql) 전부 그 순서대로 실행 대상이 된다 — 특정 파일 하나만 골라 실행하는 게 아님.
+      # 확장자별 처리 방식: .sh는 셸 스크립트로 실행, .sql/.sql.gz/.sql.xz/.sql.zst는 SQL로 실행,
+      # 그 외 확장자는 무시(ignoring)하고 넘어감. 하위 폴더는 재귀적으로 들어가지 않음.
+      # 이미 초기화된 볼륨이 있는 상태로 재기동/재시작하면 이 폴더의 파일들은 다시 실행되지 않는다
+      # (다시 실행하려면 docker compose down -v로 볼륨을 지우고 up -d로 새로 초기화해야 함).
+      - ./init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # mysqladmin ping으로 서버가 요청을 받을 준비가 됐는지 확인
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "root", "-p${MYSQL_ROOT_PASSWORD}"]
+      interval: 5s    # 5초마다 헬스체크 실행
+      timeout: 3s     # 응답을 3초까지 대기, 초과 시 실패로 간주
+      retries: 10     # MySQL은 최초 초기화(계정/DB 생성)에 시간이 걸릴 수 있어 재시도 횟수를 넉넉히 줌
+      start_period: 30s  # 컨테이너 시작 후 30초 동안은 실패해도 unhealthy로 세지 않음(초기화 시간 확보)
+
+volumes:
+  # mysql-data 볼륨 정의. 실제 저장 위치는 Docker가 관리(named volume)
+  mysql-data:

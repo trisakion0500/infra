@@ -5,7 +5,7 @@ Docker Compose로 구성한 로컬 개발용 Redis 서버입니다.
 ## 구성
 
 - **이미지**: `redis:7.4-alpine`
-- **포트**: `6379` (호스트 ↔ 컨테이너 동일)
+- **포트**: 호스트 `6380` ↔ 컨테이너 `6379` (로컬의 다른 Redis/서비스와 충돌 방지)
 - **인증**: `.env`의 `REDIS_PASSWORD`로 `requirepass` 설정
 - **영속성**: AOF(Append Only File) 활성화
 - **메모리 제한**: 최대 256MB, 초과 시 `allkeys-lru` 정책으로 자동 축출
@@ -16,7 +16,7 @@ Docker Compose로 구성한 로컬 개발용 Redis 서버입니다.
 Redis 설정을 둘 위치는 크게 두 가지 방식이 있습니다.
 
 - **방식 A — 프로젝트 루트에 직접 두기**: 하나의 프로젝트에서만 Redis를 쓸 때
-- **방식 B — 별도 인프라 폴더로 분리 (이 레포는 이 방식)**: 여러 프로젝트가 Redis 하나를 공유할 때. 프로젝트별로 Redis를 새로 설정할 필요 없이, 각 프로젝트의 `.env`에서 `127.0.0.1:6379`로 접속만 하면 됨
+- **방식 B — 별도 인프라 폴더로 분리 (이 레포는 이 방식)**: 여러 프로젝트가 Redis 하나를 공유할 때. 프로젝트별로 Redis를 새로 설정할 필요 없이, 각 프로젝트의 `.env`에서 `127.0.0.1:6380`로 접속만 하면 됨
 
 이 레포(`infra/redis`)는 방식 B에 해당하며, `docker-compose.yml`과 `.env`를 함께 관리합니다. `infra`는 여러 인프라 구성 요소(Redis, DB 등)를 모아두는 루트 폴더이고, `redis`는 그 아래의 하위 폴더입니다.
 
@@ -27,11 +27,11 @@ Redis 설정을 둘 위치는 크게 두 가지 방식이 있습니다.
 
 ```env
 REDIS_HOST=127.0.0.1
-REDIS_PORT=6379
-REDIS_PASSWORD=devpassword123
+REDIS_PORT=6380
+REDIS_PASSWORD=changeme
 ```
 
-`docker-compose.yml`에 비밀번호를 직접 하드코딩하지 않고 `.env`로 분리해두었으므로, 이 값만 바꾸면 됩니다. `.env`는 git에 커밋하지 않는 것을 권장합니다(`.gitignore`에 추가).
+`docker-compose.yml`에 비밀번호를 직접 하드코딩하지 않고 `.env`로 분리해두었으므로, 이 값만 바꾸면 됩니다. `.env`는 git에 커밋하지 않는 것을 권장합니다(`.gitignore`에 추가). 실제 값 없이 구조만 보고 싶다면 `.env.sample`을 참고하세요.
 
 ## 빠른 테스트용 대안: docker run
 
@@ -112,7 +112,7 @@ docker compose logs redis
 ### 6. 접속 테스트
 
 ```powershell
-docker exec -it redis-local redis-cli -a devpassword123 ping
+docker exec -it redis-local redis-cli -a changeme ping
 ```
 
 `PONG`이 나오면 성공입니다.
@@ -166,7 +166,7 @@ docker exec -it redis-local redis-cli -a devpassword123 ping
 
 </details>
 
-### `docker exec -it redis-local redis-cli -a devpassword123 ping`
+### `docker exec -it redis-local redis-cli -a changeme ping`
 
 <details>
 <summary>옵션 설명</summary>
@@ -180,7 +180,7 @@ docker exec -it redis-local redis-cli -a devpassword123 ping
 
     redis-local                     대상 컨테이너 이름 (docker-compose.yml의 container_name)
 
-    redis-cli -a devpassword123     컨테이너 내부에서 실행할 명령.
+    redis-cli -a changeme               컨테이너 내부에서 실행할 명령.
                                     -a는 --requirepass로 설정된 인증 비밀번호를 지정
 
     ping                            redis-cli의 서브커맨드. 인자 없이 실행하면 redis-cli 인터랙티브 셸로 진입
@@ -193,7 +193,7 @@ docker exec -it redis-local redis-cli -a devpassword123 ping
 맨 끝의 `ping`을 빼면 명령을 하나 실행하고 끝나는 대신, 계속 명령을 입력할 수 있는 `redis-cli` 콘솔로 진입합니다.
 
 ```bash
-docker exec -it redis-local redis-cli -a devpassword123
+docker exec -it redis-local redis-cli -a changeme
 ```
 
 접속하면 프롬프트가 `127.0.0.1:6379>`로 바뀌며, 이후 Redis 명령을 자유롭게 입력할 수 있습니다.
@@ -223,7 +223,7 @@ docker compose stop
 docker compose start
 
 # redis-cli 접속
-docker exec -it redis-local redis-cli -a devpassword123
+docker exec -it redis-local redis-cli -a changeme
 ```
 
 ## 완전히 끄기 / 삭제하기
@@ -347,15 +347,15 @@ docker images | findstr redis    # 이미지 남았는지 확인
 | 항목 | 값 |
 |---|---|
 | Host | `REDIS_HOST` (기본 `127.0.0.1`) |
-| Port | `REDIS_PORT` (기본 `6379`) |
+| Port | `REDIS_PORT` (기본 `6380`, **6379 아님에 주의**) |
 | Password | `REDIS_PASSWORD` |
 
 각 프로젝트의 `.env`에는 아래처럼 추가하면 됩니다.
 
 ```env
 REDIS_HOST=127.0.0.1
-REDIS_PORT=6379
-REDIS_PASSWORD=devpassword123
+REDIS_PORT=6380
+REDIS_PASSWORD=changeme
 ```
 
 ### Node.js(ioredis) 연동 예시
@@ -369,8 +369,8 @@ const Redis = require('ioredis');
 
 const redis = new Redis({
   host: '127.0.0.1',
-  port: 6379,
-  password: process.env.REDIS_PASSWORD ?? 'devpassword123',
+  port: 6380,
+  password: process.env.REDIS_PASSWORD ?? 'changeme',
   maxRetriesPerRequest: 3,
 });
 
