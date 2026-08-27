@@ -1,8 +1,8 @@
 # 로컬 개발 환경 준비 (WSL2 + Docker)
 
-이 레포(`infra`)의 `redis/`, `mysql/` 등을 실행하려면 Windows에 **WSL2**와 **Docker Desktop**이 설치되어 있어야 합니다. 이 폴더는 그 사전 준비 절차 - 설치부터 정상 동작 확인까지 - 를 정리한 가이드입니다.
+이 레포(`infra`)의 `redis/`, `mysql/`, `qdrant/`, `mongodb/` 등을 실행하려면 Windows에 **WSL2**와 **Docker Desktop**이 설치되어 있어야 합니다. 이 폴더는 그 사전 준비 절차 - 설치부터 정상 동작 확인까지 - 를 정리한 가이드입니다.
 
-다른 구성 요소 폴더(`redis/`, `mysql/`)와 달리 이 폴더는 **직접 띄우는 서비스가 없어서** `docker-compose.yml`, `.env`가 없습니다. 순수 설치 가이드 폴더입니다.
+다른 구성 요소 폴더(`redis/`, `mysql/`, `qdrant/`, `mongodb/`)와 달리 이 폴더는 **직접 띄우는 서비스가 없어서** `docker-compose.yml`, `.env`가 없습니다. 순수 설치 가이드 폴더입니다.
 
 ## 목차
 
@@ -225,3 +225,5 @@ WSL2와 Docker가 모두 정상 동작하는 것을 확인했다면, 이 레포�
 
 - [`redis/README.md`](../redis/README.md)
 - [`mysql/README.md`](../mysql/README.md)
+- [`qdrant/README.md`](../qdrant/README.md)
+- [`mongodb/README.md`](../mongodb/README.md)

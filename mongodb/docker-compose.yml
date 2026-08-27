@@ -1,0 +1,53 @@
+# =============================================================================
+# MongoDB 로컬 개발 환경용 Docker Compose 설정
+# .env 파일의 값들을 사용하여 mongo 컨테이너를 구성한다.
+# =============================================================================
+
+services:
+  mongodb:
+    # 특정 버전으로 고정. latest를 쓰면 재현성이 떨어지고(팀원마다 다른 버전을 받을 수 있음),
+    # 예고 없이 동작이 바뀌었을 때 원인 파악이 어려워지므로 버전을 명시한다.
+    image: mongo:7.0
+    # 컨테이너 이름을 고정하여 docker ps, docker logs 등에서 식별하기 쉽게 함
+    container_name: mongodb-local
+    # 컨테이너가 비정상 종료되면 자동 재시작. 단, 사용자가 명시적으로 stop한 경우는 재시작하지 않음
+    restart: unless-stopped
+    # 컨테이너 내부 환경 변수. mongo 공식 이미지가 최초 기동(데이터 디렉토리가 비어있을 때) 시에만
+    # 읽어서 관리자 계정 생성 및 인증 활성화를 자동으로 수행한다.
+    # 주의: 볼륨에 데이터가 이미 있는 상태(재기동)에서는 이 값들이 다시 적용되지 않는다
+    # (비밀번호를 바꾸고 싶으면 볼륨을 지우고 새로 초기화하거나 컨테이너 안에서 직접 변경해야 함)
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
+      # mongo 이미지 자체가 읽는 변수는 아니고, init/01-create-app-user.js 스크립트가
+      # 컨테이너 내부에서 자기 자신의 환경 변수로 읽어 앱 전용 non-root 계정 및
+      # 메인/로그 데이터베이스 생성에 사용한다.
+      MONGO_APP_DATABASE: ${MONGO_APP_DATABASE}
+      MONGO_APP_DATABASE_LOG: ${MONGO_APP_DATABASE_LOG}
+      MONGO_APP_USERNAME: ${MONGO_APP_USERNAME}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD}
+    ports:
+      # 호스트:컨테이너 포트 매핑. 컨테이너 내부 포트는 mongo 기본값(27017)을 그대로 쓰고,
+      # 호스트 쪽 포트만 .env의 MONGO_PORT 값으로 매핑한다(redis/mysql/qdrant와 동일한 방식).
+      - "${MONGO_PORT}:27017"
+    volumes:
+      # named volume을 컨테이너의 /data/db(MongoDB 데이터 디렉토리)에 마운트하여
+      # 컨테이너 재생성 이후에도 데이터 보존
+      - mongodb-data:/data/db
+      # /docker-entrypoint-initdb.d/ 는 mongo 이미지 안에 원래부터 존재하는 폴더(기본은 비어있음).
+      # 데이터 디렉토리(mongodb-data)가 완전히 비어있는 최초 기동에만, 이 폴더 안의 .js/.sh 파일을
+      # 파일명 순서대로 실행한다(mysql의 /docker-entrypoint-initdb.d/ 와 동일한 관례).
+      # 이미 초기화된 볼륨이 있는 상태로 재기동하면 다시 실행되지 않는다
+      # (다시 실행하려면 docker compose down -v로 볼륨을 지우고 up -d로 새로 초기화해야 함).
+      - ./init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # mongosh(이미지에 내장)로 관리자 계정 인증 후 ping을 날려 서버 응답 여부 확인
+      test: ["CMD", "mongosh", "--quiet", "-u", "${MONGO_ROOT_USERNAME}", "-p", "${MONGO_ROOT_PASSWORD}", "--eval", "db.adminCommand('ping')"]
+      interval: 5s    # 5초마다 헬스체크 실행
+      timeout: 3s     # 응답을 3초까지 대기, 초과 시 실패로 간주
+      retries: 10     # 최초 초기화(계정 생성)에 시간이 걸릴 수 있어 재시도 횟수를 넉넉히 줌
+      start_period: 20s  # 컨테이너 시작 후 20초 동안은 실패해도 unhealthy로 세지 않음(초기화 시간 확보)
+
+volumes:
+  # mongodb-data 볼륨 정의. 실제 저장 위치는 Docker가 관리(named volume)
+  mongodb-data:
