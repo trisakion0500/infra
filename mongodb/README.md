@@ -91,6 +91,14 @@ docker compose exec mongodb mongosh -u admin -p changeme --eval "db.adminCommand
 
 `{ ok: 1 }` 같은 응답이 오면 성공입니다. (`-u`/`-p`는 `.env`의 `MONGO_ROOT_USERNAME`/`MONGO_ROOT_PASSWORD` 값으로 바꿔서 입력하세요.)
 
+replica set이 제대로 초기화됐는지는 `rs.status()`로 확인합니다.
+
+```powershell
+docker compose exec mongodb mongosh -u admin -p changeme --eval "rs.status()"
+```
+
+`ok: 1`과 함께 `members` 배열에 노드 1개(`stateStr: 'PRIMARY'`)가 보이면 정상입니다. 아직 초기화 전이거나 `mongodb-init-replset`이 실패했다면 `NotYetInitialized` 에러가 납니다 — 이 경우 `docker compose logs mongodb-init-replset`으로 원인을 확인하세요.
+
 <details>
 <summary>옵션 설명</summary>
 
