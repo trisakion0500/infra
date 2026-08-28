@@ -14,7 +14,7 @@ MongoDB는 **문서(document) 지향 NoSQL 데이터베이스**입니다. 테이
 - **이미지**: `mongo:7.0`
 - **포트**: 호스트 `27017` ↔ 컨테이너 `27017`
 - **인증**: `.env`의 `MONGO_ROOT_USERNAME` / `MONGO_ROOT_PASSWORD`로 관리자 계정 인증 강제
-- **앱 계정**: `init/01-create-app-user.js`가 최초 기동 시 `MONGO_APP_DATABASE`(메인)와 `MONGO_APP_DATABASE_LOG`(로그) 두 데이터베이스에 **각각 독립적으로** 같은 이름(`MONGO_APP_USERNAME`)의 non-root 계정을 생성한다. MongoDB 계정은 MySQL과 달리 특정 DB에 종속되어 만들어지므로(그 DB가 곧 `authSource`), 한 계정이 두 DB에 role만 걸치는 방식 대신 DB마다 계정을 따로 둬서 한쪽 DB(계정 포함)를 지우거나 재생성해도 다른 쪽 접근에 영향이 없도록 했다.
+- **앱 계정**: `init/01-create-app-user.js`가 최초 기동 시 `MONGO_APP_DATABASE`(메인)와 `MONGO_APP_DATABASE_LOG`(로그) 두 데이터베이스에 **각각 독립적으로** non-root 계정을 생성한다(메인은 `MONGO_APP_USERNAME`/`MONGO_APP_PASSWORD`, 로그는 `MONGO_APP_USERNAME_LOG`/`MONGO_APP_PASSWORD_LOG` — 아이디/비밀번호가 서로 달라도 되고, 같게 두고 싶으면 두 값을 같게 채우면 된다). MongoDB 계정은 MySQL과 달리 특정 DB에 종속되어 만들어지므로(그 DB가 곧 `authSource`), 한 계정이 두 DB에 role만 걸치는 방식 대신 DB마다 계정을 따로 둬서 한쪽 DB(계정 포함)를 지우거나 재생성해도, 혹은 한쪽 계정 정보가 유출돼도 다른 쪽 접근에 영향이 없도록 했다.
 - **Replica Set**: single-node replica set(`rs0`)으로 초기화되어 있다. 노드가 1개뿐이어도 트랜잭션(multi-document transaction), change streams(컬렉션 변경 실시간 구독) 같은 기능을 쓰려면 replica set이어야 한다. `mongodb-init-replset` 컨테이너가 `mongodb`가 healthy해진 뒤 `rs.initiate()`를 1회 실행하고 종료된다(`docker compose ps`에 `Exited (0)`으로 보여도 정상).
 - **keyFile**: auth(계정 인증)와 replica set을 같이 켜면 MongoDB가 멤버 간 내부 인증용 키파일을 요구한다(멤버가 1개뿐이어도 마찬가지). `mongodb-keyfile-init` 컨테이너가 `mongodb`보다 먼저 떠서 랜덤 키를 생성하고 `mongodb` 유저 소유·600 이하 권한으로 맞춘 뒤 종료된다(`Exited (0)` 정상). 이 컨테이너가 도는 이유는 Windows에서 바인드 마운트로는 Linux 파일 권한/소유권을 맞출 수 없기 때문 — 그래서 named volume(`mongodb-keyfile`) 안에서 만든다.
 - **데이터 저장**: `mongodb-data` named volume (컨테이너 재생성 후에도 유지)
@@ -37,6 +37,8 @@ MONGO_APP_DATABASE=app
 MONGO_APP_DATABASE_LOG=app_log
 MONGO_APP_USERNAME=app
 MONGO_APP_PASSWORD=changeme
+MONGO_APP_USERNAME_LOG=app_log
+MONGO_APP_PASSWORD_LOG=changeme2
 ```
 
 `docker-compose.yml`에 계정 정보를 직접 하드코딩하지 않고 `.env`로 분리해두었으므로, 이 값만 바꾸면 됩니다. `.env`는 git에 커밋하지 않는 것을 권장합니다(`.gitignore`에 추가). 실제 값 없이 구조만 보고 싶다면 `.env.sample`을 참고하세요.
@@ -126,8 +128,9 @@ docker compose exec mongodb mongosh app -u admin -p changeme --authenticationDat
 docker compose exec mongodb mongosh app_log -u admin -p changeme --authenticationDatabase admin --eval "db.runCommand({ ping: 1 })"
 
 # 앱 전용 계정 — 각 DB에 독립적으로 만들어져 있으므로 대상 DB와 authenticationDatabase가 같아야 함
+# (메인/로그는 서로 다른 계정이므로 아이디/비밀번호도 다를 수 있음)
 docker compose exec mongodb mongosh app -u app -p changeme --authenticationDatabase app --eval "db.adminCommand('ping')"
-docker compose exec mongodb mongosh app_log -u app -p changeme --authenticationDatabase app_log --eval "db.adminCommand('ping')"
+docker compose exec mongodb mongosh app_log -u app_log -p changeme2 --authenticationDatabase app_log --eval "db.adminCommand('ping')"
 ```
 
 명령 형식은 `mongosh <A> -u <계정> -p <비밀번호> --authenticationDatabase <B> --eval "..."`이며, `A`와 `B`는 역할이 다릅니다.
@@ -266,12 +269,14 @@ docker compose down -v --rmi all
 | Port | `MONGO_PORT` (기본 `27017`) |
 | Database (메인) | `MONGO_APP_DATABASE` |
 | Database (로그) | `MONGO_APP_DATABASE_LOG` |
-| Username | `MONGO_APP_USERNAME` |
-| Password | `MONGO_APP_PASSWORD` |
+| Username (메인) | `MONGO_APP_USERNAME` |
+| Password (메인) | `MONGO_APP_PASSWORD` |
+| Username (로그) | `MONGO_APP_USERNAME_LOG` |
+| Password (로그) | `MONGO_APP_PASSWORD_LOG` |
 | 연결 문자열 (메인) | `mongodb://<username>:<password>@127.0.0.1:27017/<database>?authSource=<database>&replicaSet=rs0` |
-| 연결 문자열 (로그) | `mongodb://<username>:<password>@127.0.0.1:27017/<database_log>?authSource=<database_log>&replicaSet=rs0` |
+| 연결 문자열 (로그) | `mongodb://<username_log>:<password_log>@127.0.0.1:27017/<database_log>?authSource=<database_log>&replicaSet=rs0` |
 
-두 DB 모두 계정이 각자에게 독립적으로 만들어져 있으므로, `authSource`는 항상 **지금 접속하려는 그 DB 자신**을 가리키면 됩니다(메인/로그를 서로 참조하지 않음). `replicaSet=rs0`는 서버가 single-node replica set으로 떠 있기 때문에 필요합니다(트랜잭션/change streams를 쓰려면 필수, 단순 CRUD만 쓴다면 생략해도 동작은 합니다).
+두 DB 모두 계정이 각자에게 독립적으로 만들어져 있으므로, `authSource`는 항상 **지금 접속하려는 그 DB 자신**을 가리키면 됩니다(메인/로그를 서로 참조하지 않음). 메인/로그 계정은 아이디·비밀번호가 서로 달라도 되고(권장), 같게 쓰고 싶으면 `.env`에서 두 값을 같게 채우면 됩니다. `replicaSet=rs0`는 서버가 single-node replica set으로 떠 있기 때문에 필요합니다(트랜잭션/change streams를 쓰려면 필수, 단순 CRUD만 쓴다면 생략해도 동작은 합니다).
 
 각 프로젝트의 `.env`에는 아래처럼 추가하면 됩니다.
 
@@ -282,6 +287,8 @@ MONGO_APP_DATABASE=app
 MONGO_APP_DATABASE_LOG=app_log
 MONGO_APP_USERNAME=app
 MONGO_APP_PASSWORD=changeme
+MONGO_APP_USERNAME_LOG=app_log
+MONGO_APP_PASSWORD_LOG=changeme2
 ```
 
 ### Node.js(mongodb) 연동 예시
@@ -296,6 +303,8 @@ const { MongoClient } = require('mongodb');
 const { MONGO_APP_DATABASE, MONGO_APP_USERNAME, MONGO_APP_PASSWORD } = process.env;
 const uri = `mongodb://${MONGO_APP_USERNAME}:${MONGO_APP_PASSWORD}@127.0.0.1:27017/${MONGO_APP_DATABASE}?authSource=${MONGO_APP_DATABASE}&replicaSet=rs0`;
 const client = new MongoClient(uri);
+
+// 로그 DB는 계정이 다르므로 별도 커넥션이 필요하면 MONGO_APP_USERNAME_LOG/MONGO_APP_PASSWORD_LOG로 동일하게 구성
 
 module.exports = client;
 ```
@@ -317,6 +326,9 @@ client = MongoClient(
     authSource="app",
     replicaSet="rs0",
 )
+
+# 로그 DB는 계정이 다르므로 별도 커넥션이 필요하면 username/password/authSource를
+# MONGO_APP_USERNAME_LOG/MONGO_APP_PASSWORD_LOG/MONGO_APP_DATABASE_LOG로 바꿔서 동일하게 구성
 ```
 
 ## 주의사항
