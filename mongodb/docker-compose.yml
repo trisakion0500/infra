@@ -12,6 +12,14 @@ services:
     container_name: mongodb-local
     # 컨테이너가 비정상 종료되면 자동 재시작. 단, 사용자가 명시적으로 stop한 경우는 재시작하지 않음
     restart: unless-stopped
+    # single-node replica set으로 기동. 이걸 켜야 트랜잭션(multi-document transaction)이나
+    # change streams(컬렉션 변경 실시간 구독) 같은 기능을 쓸 수 있다.
+    # 노드가 1개뿐이어도 "이름이 있는 replica set"이어야 하며, 초기화(rs.initiate())는
+    # 아래 mongodb-init-replset 서비스가 최초 healthy 이후 1회 대신 해준다.
+    # --keyFile: replica set 멤버끼리(지금은 1개뿐이지만) 내부 인증에 쓰는 공유 비밀 키 파일.
+    # MongoDB는 auth(계정 인증)와 replSet을 동시에 켜면 이 키파일이 반드시 있어야 하며,
+    # 없으면 "security.keyFile is required..." 에러로 기동에 실패한다.
+    command: ["--replSet", "rs0", "--keyFile", "/keyfile/mongodb.key"]
     # 컨테이너 내부 환경 변수. mongo 공식 이미지가 최초 기동(데이터 디렉토리가 비어있을 때) 시에만
     # 읽어서 관리자 계정 생성 및 인증 활성화를 자동으로 수행한다.
     # 주의: 볼륨에 데이터가 이미 있는 상태(재기동)에서는 이 값들이 다시 적용되지 않는다
@@ -30,6 +38,10 @@ services:
       # 호스트:컨테이너 포트 매핑. 컨테이너 내부 포트는 mongo 기본값(27017)을 그대로 쓰고,
       # 호스트 쪽 포트만 .env의 MONGO_PORT 값으로 매핑한다(redis/mysql/qdrant와 동일한 방식).
       - "${MONGO_PORT}:27017"
+    depends_on:
+      mongodb-keyfile-init:
+        # keyFile이 완전히 만들어진 뒤에만 mongodb를 시작(파일이 없으면 기동 자체가 실패함)
+        condition: service_completed_successfully
     volumes:
       # named volume을 컨테이너의 /data/db(MongoDB 데이터 디렉토리)에 마운트하여
       # 컨테이너 재생성 이후에도 데이터 보존
@@ -40,6 +52,8 @@ services:
       # 이미 초기화된 볼륨이 있는 상태로 재기동하면 다시 실행되지 않는다
       # (다시 실행하려면 docker compose down -v로 볼륨을 지우고 up -d로 새로 초기화해야 함).
       - ./init:/docker-entrypoint-initdb.d:ro
+      # mongodb-keyfile-init이 만들어둔 키파일을 읽기 전용으로 마운트
+      - mongodb-keyfile:/keyfile:ro
     healthcheck:
       # mongosh(이미지에 내장)로 관리자 계정 인증 후 ping을 날려 서버 응답 여부 확인
       test: ["CMD", "mongosh", "--quiet", "-u", "${MONGO_ROOT_USERNAME}", "-p", "${MONGO_ROOT_PASSWORD}", "--eval", "db.adminCommand('ping')"]
@@ -48,6 +62,65 @@ services:
       retries: 10     # 최초 초기화(계정 생성)에 시간이 걸릴 수 있어 재시도 횟수를 넉넉히 줌
       start_period: 20s  # 컨테이너 시작 후 20초 동안은 실패해도 unhealthy로 세지 않음(초기화 시간 확보)
 
+  # mongodb보다 먼저 떠서 --keyFile용 공유 비밀 키 파일을 만들어두는 "일회성 작업용" 컨테이너.
+  # Windows에서 파일을 그냥 폴더 바인드 마운트로 넣으면 mongod가 요구하는 소유권/권한
+  # (mongodb 유저 소유, 남에게 노출되지 않는 권한)을 맞출 수 없어서, Linux 파일 시스템을
+  # 그대로 쓰는 named volume(mongodb-keyfile) 안에서 만들고 권한까지 맞춰준다.
+  mongodb-keyfile-init:
+    image: mongo:7.0
+    container_name: mongodb-keyfile-init
+    restart: "no"
+    volumes:
+      - mongodb-keyfile:/keyfile
+    entrypoint:
+      - bash
+      - -c
+      - |
+        set -e
+        if [ ! -f /keyfile/mongodb.key ]; then
+          head -c 756 /dev/urandom | base64 > /keyfile/mongodb.key
+          echo "[keyfile-init] 새 키파일 생성"
+        else
+          echo "[keyfile-init] 이미 존재함, 재사용"
+        fi
+        chown mongodb:mongodb /keyfile/mongodb.key
+        chmod 400 /keyfile/mongodb.key
+
+  # mongodb가 healthy해진 뒤 rs.initiate()를 1회 실행하고 종료되는 "일회성 작업용" 컨테이너.
+  # mongo 이미지는 --replSet과 함께 최초 기동될 때 root 계정 생성/init 스크립트 실행 단계에서는
+  # replSet 설정을 켠 채로 동작하지 않으므로(그 상태에서는 아직 primary가 없어 쓰기가 안 됨),
+  # 이 스크립트를 따로 실행해서 replica set을 초기화해준다.
+  mongodb-init-replset:
+    image: mongo:7.0
+    container_name: mongodb-init-replset
+    depends_on:
+      mongodb:
+        # mongodb 서비스의 healthcheck가 healthy를 반환한 뒤에만 이 컨테이너를 시작
+        condition: service_healthy
+    # 초기화가 끝나면 정상 종료(exit 0)되는 게 정상이므로 재시작하지 않음.
+    # docker compose ps에서 이 컨테이너가 "Exited (0)"으로 보여도 오류가 아니다.
+    restart: "no"
+    environment:
+      # init-replset.js 안에서 rs.initiate()에 등록할 호스트 주소(127.0.0.1:MONGO_PORT)를
+      # 만드는 데 사용
+      MONGO_PORT: ${MONGO_PORT}
+    volumes:
+      # rs.initiate() 로직이 담긴 스크립트를 읽기 전용으로 마운트
+      - ./init-replset.js:/init-replset.js:ro
+    entrypoint:
+      - mongosh
+      - --host
+      - mongodb
+      - -u
+      - ${MONGO_ROOT_USERNAME}
+      - -p
+      - ${MONGO_ROOT_PASSWORD}
+      - --authenticationDatabase
+      - admin
+      - /init-replset.js
+
 volumes:
   # mongodb-data 볼륨 정의. 실제 저장 위치는 Docker가 관리(named volume)
   mongodb-data:
+  # --keyFile로 쓸 키파일을 담아두는 named volume(Windows 바인드 마운트의 권한 문제 회피용)
+  mongodb-keyfile:

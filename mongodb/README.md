@@ -15,6 +15,8 @@ MongoDB는 **문서(document) 지향 NoSQL 데이터베이스**입니다. 테이
 - **포트**: 호스트 `27017` ↔ 컨테이너 `27017`
 - **인증**: `.env`의 `MONGO_ROOT_USERNAME` / `MONGO_ROOT_PASSWORD`로 관리자 계정 인증 강제
 - **앱 계정**: `init/01-create-app-user.js`가 최초 기동 시 `MONGO_APP_DATABASE`(메인)와 `MONGO_APP_DATABASE_LOG`(로그) 두 데이터베이스에 **각각 독립적으로** 같은 이름(`MONGO_APP_USERNAME`)의 non-root 계정을 생성한다. MongoDB 계정은 MySQL과 달리 특정 DB에 종속되어 만들어지므로(그 DB가 곧 `authSource`), 한 계정이 두 DB에 role만 걸치는 방식 대신 DB마다 계정을 따로 둬서 한쪽 DB(계정 포함)를 지우거나 재생성해도 다른 쪽 접근에 영향이 없도록 했다.
+- **Replica Set**: single-node replica set(`rs0`)으로 초기화되어 있다. 노드가 1개뿐이어도 트랜잭션(multi-document transaction), change streams(컬렉션 변경 실시간 구독) 같은 기능을 쓰려면 replica set이어야 한다. `mongodb-init-replset` 컨테이너가 `mongodb`가 healthy해진 뒤 `rs.initiate()`를 1회 실행하고 종료된다(`docker compose ps`에 `Exited (0)`으로 보여도 정상).
+- **keyFile**: auth(계정 인증)와 replica set을 같이 켜면 MongoDB가 멤버 간 내부 인증용 키파일을 요구한다(멤버가 1개뿐이어도 마찬가지). `mongodb-keyfile-init` 컨테이너가 `mongodb`보다 먼저 떠서 랜덤 키를 생성하고 `mongodb` 유저 소유·600 이하 권한으로 맞춘 뒤 종료된다(`Exited (0)` 정상). 이 컨테이너가 도는 이유는 Windows에서 바인드 마운트로는 Linux 파일 권한/소유권을 맞출 수 없기 때문 — 그래서 named volume(`mongodb-keyfile`) 안에서 만든다.
 - **데이터 저장**: `mongodb-data` named volume (컨테이너 재생성 후에도 유지)
 
 ## 폴더 구조에 대해
@@ -69,7 +71,15 @@ docker compose up -d
 docker compose ps
 ```
 
-`STATUS`에 `(healthy)`가 표시되면 정상입니다(최초 기동 후 healthcheck가 몇 차례 돌 때까지 잠깐 `starting`으로 보일 수 있습니다).
+`mongodb`의 `STATUS`에 `(healthy)`가 표시되면 정상입니다(최초 기동 후 healthcheck가 몇 차례 돌 때까지 잠깐 `starting`으로 보일 수 있습니다).
+
+`mongodb-keyfile-init`과 `mongodb-init-replset`은 각각 keyFile 생성 / replica set 초기화만 1회 실행하고 종료되는 컨테이너라, `STATUS`가 `Exited (0)`으로 보이는 게 정상입니다(계속 떠있는 컨테이너가 아님). 로그로 초기화 결과를 확인할 수 있습니다.
+
+```powershell
+docker compose logs mongodb-init-replset
+```
+
+`[rs-init] rs0 초기화 완료 ...` 메시지가 보이면 성공입니다.
 
 ### 5. 접속 테스트 (동작 확인)
 
@@ -250,10 +260,10 @@ docker compose down -v --rmi all
 | Database (로그) | `MONGO_APP_DATABASE_LOG` |
 | Username | `MONGO_APP_USERNAME` |
 | Password | `MONGO_APP_PASSWORD` |
-| 연결 문자열 (메인) | `mongodb://<username>:<password>@127.0.0.1:27017/<database>?authSource=<database>` |
-| 연결 문자열 (로그) | `mongodb://<username>:<password>@127.0.0.1:27017/<database_log>?authSource=<database_log>` |
+| 연결 문자열 (메인) | `mongodb://<username>:<password>@127.0.0.1:27017/<database>?authSource=<database>&replicaSet=rs0` |
+| 연결 문자열 (로그) | `mongodb://<username>:<password>@127.0.0.1:27017/<database_log>?authSource=<database_log>&replicaSet=rs0` |
 
-두 DB 모두 계정이 각자에게 독립적으로 만들어져 있으므로, `authSource`는 항상 **지금 접속하려는 그 DB 자신**을 가리키면 됩니다(메인/로그를 서로 참조하지 않음).
+두 DB 모두 계정이 각자에게 독립적으로 만들어져 있으므로, `authSource`는 항상 **지금 접속하려는 그 DB 자신**을 가리키면 됩니다(메인/로그를 서로 참조하지 않음). `replicaSet=rs0`는 서버가 single-node replica set으로 떠 있기 때문에 필요합니다(트랜잭션/change streams를 쓰려면 필수, 단순 CRUD만 쓴다면 생략해도 동작은 합니다).
 
 각 프로젝트의 `.env`에는 아래처럼 추가하면 됩니다.
 
@@ -276,7 +286,7 @@ npm install mongodb
 const { MongoClient } = require('mongodb');
 
 const { MONGO_APP_DATABASE, MONGO_APP_USERNAME, MONGO_APP_PASSWORD } = process.env;
-const uri = `mongodb://${MONGO_APP_USERNAME}:${MONGO_APP_PASSWORD}@127.0.0.1:27017/${MONGO_APP_DATABASE}?authSource=${MONGO_APP_DATABASE}`;
+const uri = `mongodb://${MONGO_APP_USERNAME}:${MONGO_APP_PASSWORD}@127.0.0.1:27017/${MONGO_APP_DATABASE}?authSource=${MONGO_APP_DATABASE}&replicaSet=rs0`;
 const client = new MongoClient(uri);
 
 module.exports = client;
@@ -297,6 +307,7 @@ client = MongoClient(
     username="app",
     password="changeme",
     authSource="app",
+    replicaSet="rs0",
 )
 ```
 
@@ -305,3 +316,4 @@ client = MongoClient(
 - `.env`의 `MONGO_ROOT_PASSWORD`는 개발용 예시 값입니다. 운영 환경에서는 반드시 더 강한 값으로 교체하세요.
 - `.env` 파일은 git에 커밋하지 않는 것을 권장합니다(`.gitignore`에 추가).
 - 이미지 버전(`7.0`)을 올리기 전에는 [MongoDB 공식 릴리스 노트](https://www.mongodb.com/docs/manual/release-notes/)에서 breaking change 여부를 확인하는 것을 권장합니다.
+- replica set 멤버 주소는 초기화 시점의 `MONGO_PORT` 값(`127.0.0.1:<포트>`)으로 고정 등록됩니다. 이후 `.env`의 `MONGO_PORT`를 바꾸면 등록된 주소와 실제 접속 포트가 달라져 연결이 끊길 수 있으니, 포트를 바꿨다면 `docker compose down -v`로 볼륨을 지우고 새로 초기화하세요.
