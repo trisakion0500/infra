@@ -105,6 +105,8 @@ curl.exe -H "api-key: changeme" http://127.0.0.1:6333/healthz
 http://127.0.0.1:6333/dashboard
 ```
 
+**브라우저 주소창에 `http://127.0.0.1:6333/collections` 같은 API 주소를 그대로 열면** `Must provide an API key or an Authorization bearer token` 에러가 납니다. 브라우저는 `api-key` 헤더를 보내지 않기 때문입니다. API는 위의 `curl.exe -H "api-key: ..."`로 호출하고, 브라우저에서는 대시보드를 쓰세요.
+
 API 키를 설정했다면 대시보드 접속 시 우측 상단 "Login" 또는 콘솔 요청 헤더에 API 키를 입력해야 데이터가 조회됩니다.
 
 ## docker compose 명령어 옵션 상세

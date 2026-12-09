@@ -6,7 +6,7 @@ Docker Compose로 구성한 로컬 개발용 Ollama 서버입니다. NVIDIA GPU�
 
 Ollama는 **LLM(대규모 언어 모델)을 내 PC에서 실행해 주는 서버**입니다. `llama`, `qwen`, `gemma` 같은 공개 모델을 내려받아 GPU로 실행하고, 그 결과를 HTTP API(`127.0.0.1:11434`)로 제공합니다. 프로젝트에서는 OpenAI API를 부르듯이 이 주소로 요청을 보내면 됩니다.
 
-- 채팅/텍스트 생성 모델뿐 아니라 **임베딩 모델**(예: `nomic-embed-text`)도 실행할 수 있습니다. 이렇게 만든 벡터를 [`qdrant/`](../qdrant/README.md)에 저장하면 외부 API 없이 RAG를 구성할 수 있습니다.
+- 채팅/텍스트 생성 모델뿐 아니라 **임베딩 모델**(예: `bge-m3`, 아래 "임베딩 모델 사용하기" 참고)도 실행할 수 있습니다. 이렇게 만든 벡터를 [`qdrant/`](../qdrant/README.md)에 저장하면 외부 API 없이 RAG를 구성할 수 있습니다.
 - 모델 파일은 크기가 수 GB씩 되므로 볼륨에 저장해 두고 재사용합니다.
 
 ## 구성
@@ -116,7 +116,76 @@ HTTP API로도 확인할 수 있습니다.
 curl.exe http://127.0.0.1:11434/api/tags
 ```
 
-내려받은 모델 목록이 JSON으로 오면 성공입니다.
+내려받은 모델 목록이 JSON으로 오면 성공입니다. Ollama는 웹 대시보드가 없지만, 인증이 없으므로 브라우저에서 `http://127.0.0.1:11434`(→ "Ollama is running")나 `/api/tags`를 바로 열어봐도 됩니다.
+
+### PowerShell로 확인하기
+
+PowerShell에서는 `Invoke-RestMethod`(줄여서 `irm`)를 쓰면 응답 JSON이 객체로 바뀌어 보기 편합니다.
+
+```powershell
+# 서버 응답 확인 ("Ollama is running")
+irm http://127.0.0.1:11434
+
+# 설치된 모델 목록을 이름/크기만 표로 보기
+(irm http://127.0.0.1:11434/api/tags).models | Select-Object name, size
+```
+
+## 임베딩 모델 사용하기 (bge-m3)
+
+`bge-m3`는 대화용이 아니라 **문장을 벡터(숫자 배열)로 바꾸는 임베딩 전용 모델**입니다. 한국어를 포함한 다국어를 잘 처리해서 한국어 문서 RAG에 많이 씁니다. `ollama run`으로 대화하는 모델이 아니므로 API로 벡터를 받아서 씁니다.
+
+| 항목 | 값 |
+|---|---|
+| 다운로드 크기 | 약 1.2GB |
+| 벡터 차원 | **1024** |
+| VRAM 사용 | 약 0.7GB (RTX 3060에서 `100% GPU`로 실행 확인) |
+
+### 1. 내려받기
+
+```powershell
+docker exec -it ollama-local ollama pull bge-m3
+```
+
+### 2. PowerShell로 임베딩 만들어 보기
+
+```powershell
+$body = @{ model = "bge-m3"; input = "안녕하세요" } | ConvertTo-Json
+$r = irm -Method Post -Uri http://127.0.0.1:11434/api/embed -ContentType "application/json" -Body ([Text.Encoding]::UTF8.GetBytes($body))
+$r.embeddings[0].Count     # 1024가 나오면 성공
+$r.embeddings[0][0..4]     # 벡터의 앞 5개 숫자만 보기
+```
+
+<details>
+<summary>명령어 설명</summary>
+
+-   ```
+    @{ ... } | ConvertTo-Json     PowerShell 해시테이블을 JSON 문자열로 변환.
+                                   직접 "{\"model\":...}"처럼 따옴표를 이스케이프하는 것보다 실수가 적음
+
+    /api/embed                    Ollama의 임베딩 API. input에 문자열 하나 또는 배열을 넣으면
+                                   embeddings에 벡터 목록이 돌아옴
+
+    [Text.Encoding]::UTF8.GetBytes($body)
+                                   문자열을 UTF-8 바이트로 바꿔서 보냄. 아래 주의 참고
+    ```
+
+</details>
+
+**주의 — 한글은 꼭 UTF-8 바이트로 보내세요.** Windows 기본 PowerShell 5.1은 문자열 body를 UTF-8이 아닌 인코딩으로 보냅니다. 그러면 한글이 깨진 채로 임베딩이 만들어지는데, **에러 없이 1024차원 벡터가 정상처럼 나오기 때문에** 알아차리기 어렵습니다. 그래서 위 예시처럼 `UTF8.GetBytes`로 변환해서 보냅니다.
+
+### 3. GPU로 실행됐는지 확인
+
+```powershell
+docker exec ollama-local ollama ps
+```
+
+`PROCESSOR` 열이 `100% GPU`면 정상입니다.
+
+### 4. Qdrant와 함께 쓸 때
+
+[`qdrant/`](../qdrant/README.md)에 컬렉션을 만들 때 벡터 크기를 모델 차원과 똑같이 `"size": 1024`로 지정해야 합니다. 거리 계산 방식은 `"distance": "Cosine"`을 쓰면 됩니다. 크기가 다르면 데이터를 넣을 때 에러가 납니다. 다른 임베딩 모델로 만든 기존 컬렉션에는 섞어 넣을 수 없으니 bge-m3용 컬렉션을 따로 만드세요.
+
+OpenAI 호환 주소(`http://127.0.0.1:11434/v1/embeddings`)도 지원하므로 OpenAI SDK의 `client.embeddings.create(model="bge-m3", input=...)`로도 호출할 수 있습니다.
 
 ## 자주 쓰는 명령어
 
