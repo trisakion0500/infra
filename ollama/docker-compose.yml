@@ -1,0 +1,51 @@
+# =============================================================================
+# Ollama 로컬 개발 환경용 Docker Compose 설정
+# .env 파일의 값들을 사용하여 ollama 컨테이너를 구성한다.
+# Ollama는 LLM(대규모 언어 모델)을 로컬에서 내려받아 실행하고, HTTP API로 제공하는 서버다.
+# NVIDIA GPU(CUDA)를 컨테이너에 연결해서 추론 속도를 높인다.
+# =============================================================================
+
+services:
+  ollama:
+    # 특정 버전으로 고정(qdrant와 같은 이유: 재현성, 예고 없는 변경 방지).
+    # 새 버전으로 올리려면 이 태그를 바꾼 뒤 `docker compose up -d`로 재생성하면 된다.
+    # 참고: 태그 뒤에 -rocm이 붙은 이미지는 AMD GPU용이다. NVIDIA는 붙지 않은 태그를 쓴다.
+    image: ollama/ollama:0.40.21
+    # 컨테이너 이름을 고정하여 docker ps, docker logs 등에서 식별하기 쉽게 함
+    container_name: ollama-local
+    # 컨테이너가 비정상 종료되면 자동 재시작. 단, 사용자가 명시적으로 stop한 경우는 재시작하지 않음
+    restart: unless-stopped
+    ports:
+      # 호스트:컨테이너 포트 매핑. 컨테이너 쪽은 ollama 기본값(11434)을 그대로 쓴다.
+      # 다른 구성 요소와 달리 앞에 127.0.0.1을 붙였다: Ollama에는 비밀번호/API 키 같은 인증 기능이
+      # 없기 때문에, 0.0.0.0(모든 네트워크)으로 열면 같은 네트워크의 다른 PC가 내 GPU로
+      # 모델을 마음대로 돌리거나 모델을 지울 수 있다. 127.0.0.1로 묶으면 이 PC에서만 접속 가능하다.
+      - "127.0.0.1:${OLLAMA_PORT}:11434"
+    volumes:
+      # 내려받은 모델 파일(수 GB씩 된다)은 컨테이너 안의 /root/.ollama에 저장된다.
+      # named volume으로 마운트해서 컨테이너를 재생성해도 모델을 다시 받지 않게 한다.
+      - ollama-data:/root/.ollama
+    # GPU 연결 설정. `docker run --gpus all`과 같은 의미를 compose 문법으로 쓴 것이다.
+    #   driver: nvidia       : NVIDIA GPU를 사용 (Docker Desktop + WSL2 + NVIDIA 드라이버 필요)
+    #   count: all           : PC에 있는 GPU를 모두 컨테이너에 연결 (특정 GPU만 쓰려면 device_ids 사용)
+    #   capabilities: [gpu]  : GPU 연산 기능을 요청. 이 줄이 없으면 GPU가 연결되지 않는다
+    # 이 설정이 없거나 GPU를 못 찾으면 Ollama는 에러 없이 CPU로 실행된다(매우 느려짐).
+    # README의 "GPU 사용 확인" 절차로 실제로 GPU를 쓰는지 꼭 확인할 것.
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      # 이미지에 curl이 없으므로 ollama CLI로 서버에 모델 목록을 요청해서 응답 여부로 상태를 확인한다.
+      # (모델이 하나도 없어도 빈 목록이 정상적으로 오면 성공)
+      test: ["CMD", "ollama", "list"]
+      interval: 10s  # 10초마다 헬스체크 실행
+      timeout: 5s    # 응답을 5초까지 대기, 초과 시 실패로 간주
+      retries: 5     # 5회 연속 실패 시 컨테이너를 unhealthy 상태로 표시
+
+volumes:
+  # ollama-data 볼륨 정의. 실제 저장 위치는 Docker가 관리(named volume)
+  ollama-data:

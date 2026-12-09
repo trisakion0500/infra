@@ -12,10 +12,11 @@
 
 | 폴더 | 설명 | 실행 방식 |
 |---|---|---|
-| [`redis/`](./redis/README.md) | 로컬 개발용 Redis 서버 (인증, AOF 영속성, LRU 축출 정책 포함) | Docker Compose |
+| [`redis/`](./redis/README.md) | 로컬 개발용 Redis 서버 (인증, AOF 영속성, noeviction 정책 포함) | Docker Compose |
 | [`mysql/`](./mysql/README.md) | 로컬 개발용 MySQL 서버 (호스트 포트 3307 — 네이티브 MySQL의 3306과 충돌 방지) | Docker Compose |
 | [`qdrant/`](./qdrant/README.md) | 로컬 개발용 Qdrant 벡터(vector) 검색 DB (RAG/시맨틱 검색용) | Docker Compose |
 | [`mongodb/`](./mongodb/README.md) | 로컬 개발용 MongoDB 서버 (문서 지향 NoSQL DB) | Docker Compose |
+| [`ollama/`](./ollama/README.md) | 로컬 LLM 실행 서버 (NVIDIA GPU 사용, 127.0.0.1 전용) | Docker Compose |
 
 각 폴더의 `README.md`에 상세 실행 가이드가 있습니다.
 
