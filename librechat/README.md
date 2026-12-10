@@ -16,16 +16,18 @@ LibreChat은 **ChatGPT처럼 생긴 웹 채팅 화면**을 내 PC에 띄워 주�
    │                                          │
    ▼                                          ▼
 librechat-local (이 폴더) ◀──────────── librechat-admin-local (이 폴더, 웹 관리 화면)
+   ├──▶ meilisearch:7700           ── librechat-meilisearch-local (이 폴더) : 대화 검색 색인
    ├──▶ host.docker.internal:27017 ── mongodb-local (mongodb/)  : 계정, 대화 기록 저장
    └──▶ host.docker.internal:11434 ── ollama-local  (ollama/)   : qwen3:8b로 답변 생성
 ```
 
 - **이미지**: `registry.librechat.ai/librechat-ai/librechat:v0.8.9` (본체), `registry.librechat.ai/librechat-ai/librechat-admin-panel:1.1.0` (웹 관리 화면)
+- **대화 검색**: Meilisearch(`getmeili/meilisearch:v1.35.1`). 포트를 내 PC에 열지 않고 LibreChat만 compose 내부 네트워크로 접속합니다(아래 "대화 검색" 참고).
 - **웹 관리 화면**: `127.0.0.1:3090`. 사용자 만들기/역할 변경 등을 브라우저에서 합니다(아래 "사용자 관리" 참고). DB에 직접 붙지 않고 LibreChat 본체 API를 거쳐 동작합니다.
 - **포트**: 호스트 `127.0.0.1:3080` ↔ 컨테이너 `3080`. 이 PC에서만 접속할 수 있습니다. 회원가입을 열어둔 상태로 외부에 노출되면 누구나 가입해서 내 GPU를 쓸 수 있기 때문입니다.
 - **MongoDB**: 따로 띄우지 않고 [`mongodb/`](../mongodb/README.md)의 `librechat` 전용 DB/계정을 씁니다.
 - **모델**: [`ollama/`](../ollama/README.md)의 `qwen3:8b`를 `librechat.yaml`에 등록해서 씁니다.
-- **데이터 저장**: 업로드 파일, 이미지, 로그 등은 named volume(`librechat-uploads` 등)에 저장됩니다. 대화 기록은 MongoDB에 있습니다.
+- **데이터 저장**: 업로드 파일, 이미지, 로그, 검색 색인 등은 named volume(`librechat-uploads`, `librechat-meili` 등)에 저장됩니다. 대화 기록은 MongoDB에 있습니다.
 - **healthcheck**: 컨테이너 안에서 `/health` 주소를 호출해 응답 여부를 확인합니다.
 
 ### 왜 `host.docker.internal`로 접속하나요
@@ -36,7 +38,7 @@ MongoDB, Ollama, LibreChat은 각자 다른 폴더의 compose로 떠 있습니�
 
 ### 공식 구성과 다른 점
 
-공식 `docker-compose.yml`은 MongoDB, Meilisearch(대화 검색), pgvector + rag_api(파일 업로드 RAG)까지 한꺼번에 띄웁니다. 여기서는 차근차근 붙이기 위해 **본체와 웹 관리 화면만** 띄웁니다. 나머지는 아래 "나중에 추가할 것"을 참고하세요.
+공식 `docker-compose.yml`은 MongoDB, Meilisearch(대화 검색), pgvector + rag_api(파일 업로드 RAG)까지 한꺼번에 띄웁니다. 여기서는 **본체, 대화 검색(Meilisearch), 웹 관리 화면**만 띄웁니다. 나머지는 아래 "나중에 추가할 것"을 참고하세요.
 
 ## 사전 준비
 
@@ -156,6 +158,24 @@ docker compose logs -f librechat
 
 qwen3는 답하기 전에 생각 과정(thinking)을 먼저 출력하므로, 답변 위에 생각하는 내용이 접힌 형태로 보일 수 있습니다. 정상입니다.
 
+## 대화 검색 (Meilisearch)
+
+왼쪽 사이드바 위쪽의 검색창에 단어를 입력하면, 예전 대화의 제목과 메시지 내용에서 찾아 줍니다. 오타가 조금 있어도 찾아 주고 대화가 많아져도 빠릅니다.
+
+- **대화 원본은 MongoDB에 있습니다.** Meilisearch에는 검색용 색인(목차)만 만들어 둡니다.
+- LibreChat은 시작할 때 MongoDB의 대화를 Meilisearch로 **동기화**합니다. 그래서 Meilisearch를 나중에 붙여도 그 전 대화까지 검색되고, 색인이 날아가도 재시작하면 다시 만들어집니다.
+- 단어가 일치하는지 보는 **키워드 검색**입니다. 문서 내용을 이해해서 AI 답변에 넣어주는 RAG와는 다른 기능입니다.
+
+동기화가 잘 됐는지는 LibreChat 로그로 확인합니다.
+
+```powershell
+docker compose logs librechat | Select-String "syncWithMeili|indexSync"
+```
+
+`[indexSync] Sync completed successfully`가 보이면 정상입니다.
+
+`docker-compose.yml`의 Meilisearch 헬스체크는 `localhost`가 아니라 `127.0.0.1`로 접속합니다. 이 이미지 안에서는 `localhost`가 IPv6(`::1`)로 먼저 연결되는데, Meilisearch는 IPv4에서만 듣고 있어서 `localhost`로 쓰면 헬스체크가 계속 실패합니다(그러면 LibreChat도 시작하지 않음).
+
 ## 사용자 관리
 
 회원가입을 막아 두었으므로 새 사용자는 관리자가 직접 만듭니다. 이렇게 만든 계정은 일반 사용자(`USER`)입니다(관리자는 처음 가입한 계정뿐).
@@ -244,7 +264,7 @@ docker compose down
 docker compose down -v
 ```
 
-`-v`는 이 폴더의 named volume(업로드 파일, 이미지, 로그)을 지웁니다. **계정과 대화 기록은 MongoDB에 있으므로 이 명령으로는 지워지지 않습니다.**
+`-v`는 이 폴더의 named volume(업로드 파일, 이미지, 로그, 검색 색인)을 지웁니다. 검색 색인은 다음 기동 때 MongoDB에서 다시 만들어집니다. **계정과 대화 기록은 MongoDB에 있으므로 이 명령으로는 지워지지 않습니다.**
 
 ### 3. 계정/대화 기록까지 완전히 지우기
 
@@ -281,7 +301,6 @@ Ollama는 내 PC의 `127.0.0.1`에만 열려 있습니다. Docker Desktop은 보
 
 ## 나중에 추가할 것
 
-- **Meilisearch (대화 검색)**: 사이드바 검색창에서 예전 대화를 키워드로 찾는 기능입니다. 추가할 때 `.env`의 `SEARCH=true`로 바꿉니다. 그 전에 나눈 대화도 기동 시 자동으로 동기화되어 검색됩니다.
 - **rag_api + pgvector (파일 업로드 RAG)**: 채팅에 파일을 올려서 그 내용으로 답하게 하는 기능입니다. 임베딩은 Ollama의 `bge-m3`를 씁니다.
 - **클라우드 모델 (Claude, GPT 등)**: 각 서비스의 API 키를 `.env`에 넣으면 같은 화면에서 쓸 수 있습니다.
 
