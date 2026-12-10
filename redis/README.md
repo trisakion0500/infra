@@ -5,7 +5,7 @@ Docker Compose로 구성한 로컬 개발용 Redis 서버입니다.
 ## 구성
 
 - **이미지**: `redis:7.4-alpine`
-- **포트**: 호스트 `6380` ↔ 컨테이너 `6379` (로컬의 다른 Redis/서비스와 충돌 방지)
+- **포트**: 호스트 `127.0.0.1:6380` ↔ 컨테이너 `6379` (로컬의 다른 Redis/서비스와 충돌 방지). **이 PC에서만** 접속 가능합니다(같은 네트워크의 다른 PC에서는 접속 불가). 다른 Docker 컨테이너에서는 `host.docker.internal:6380`으로 접속합니다.
 - **인증**: `.env`의 `REDIS_PASSWORD`로 `requirepass` 설정
 - **영속성**: AOF(Append Only File) 활성화
 - **메모리 제한**: 최대 512MB, 초과 시 `noeviction` 정책으로 키를 지우지 않고 쓰기 명령을 `OOM command not allowed` 에러로 거부 (읽기는 가능)

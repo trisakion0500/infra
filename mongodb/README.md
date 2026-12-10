@@ -12,7 +12,7 @@ MongoDB는 **문서(document) 지향 NoSQL 데이터베이스**입니다. 테이
 ## 구성
 
 - **이미지**: `mongo:7.0`
-- **포트**: 호스트 `27017` ↔ 컨테이너 `27017`
+- **포트**: 호스트 `127.0.0.1:27017` ↔ 컨테이너 `27017`. **이 PC에서만** 접속 가능합니다(같은 네트워크의 다른 PC에서는 접속 불가). 다른 Docker 컨테이너에서는 `host.docker.internal:27017`로 접속합니다.
 - **인증**: `.env`의 `MONGO_ROOT_USERNAME` / `MONGO_ROOT_PASSWORD`로 관리자 계정 인증 강제
 - **앱 계정**: `init/01-create-app-user.js`가 최초 기동 시 `MONGO_APP_DATABASE`(메인)와 `MONGO_APP_DATABASE_LOG`(로그) 두 데이터베이스에 **각각 독립적으로** non-root 계정을 생성한다(메인은 `MONGO_APP_USERNAME`/`MONGO_APP_PASSWORD`, 로그는 `MONGO_APP_USERNAME_LOG`/`MONGO_APP_PASSWORD_LOG` — 아이디/비밀번호가 서로 달라도 되고, 같게 두고 싶으면 두 값을 같게 채우면 된다). MongoDB 계정은 MySQL과 달리 특정 DB에 종속되어 만들어지므로(그 DB가 곧 `authSource`), 한 계정이 두 DB에 role만 걸치는 방식 대신 DB마다 계정을 따로 둬서 한쪽 DB(계정 포함)를 지우거나 재생성해도, 혹은 한쪽 계정 정보가 유출돼도 다른 쪽 접근에 영향이 없도록 했다.
 - **LibreChat 계정**: `init/02-create-librechat-user.js`가 같은 방식으로 `MONGO_LIBRECHAT_DATABASE`(기본 `librechat`) DB에 LibreChat 전용 계정을 만든다. 자세한 내용은 아래 "LibreChat 전용 계정" 참고.

@@ -12,7 +12,7 @@ Docker Compose로 구성한 로컬 개발용 MySQL 서버입니다.
 ## 구성
 
 - **이미지**: `mysql:8.4`
-- **포트**: 호스트 `3307` ↔ 컨테이너 `3306` (네이티브 MySQL의 3306과 충돌 방지)
+- **포트**: 호스트 `127.0.0.1:3307` ↔ 컨테이너 `3306` (네이티브 MySQL의 3306과 충돌 방지). **이 PC에서만** 접속 가능합니다(같은 네트워크의 다른 PC에서는 접속 불가). 다른 Docker 컨테이너에서는 `host.docker.internal:3307`로 접속합니다.
 - **계정**: `.env`의 `MYSQL_ROOT_PASSWORD`(root), `MYSQL_USER`/`MYSQL_PASSWORD`(일반 계정)
 - **초기 데이터베이스**: `.env`의 `MYSQL_DATABASE`(`gm_platform` — 실제 서비스 데이터), `MYSQL_DATABASE_LOG`(`gm_platform_log` — 로그 데이터) — 둘 다 컨테이너 최초 기동 시 자동 생성되고, `MYSQL_USER` 계정이 두 DB 모두에 대한 전체 권한을 부여받음
 - **문자셋**: `utf8mb4` / `utf8mb4_0900_ai_ci` (이모지 등 4바이트 문자까지 저장 가능한 문자셋)

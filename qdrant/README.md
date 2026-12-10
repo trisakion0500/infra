@@ -12,7 +12,7 @@ Qdrant는 **벡터(vector) 검색 전용 데이터베이스**입니다. 텍스�
 ## 구성
 
 - **이미지**: `qdrant/qdrant:v1.11.0`
-- **포트**: 호스트 `6333`(REST API + 웹 대시보드) / `6334`(gRPC API) ↔ 컨테이너 동일 포트
+- **포트**: 호스트 `127.0.0.1:6333`(REST API + 웹 대시보드) / `127.0.0.1:6334`(gRPC API) ↔ 컨테이너 동일 포트. **이 PC에서만** 접속 가능합니다(같은 네트워크의 다른 PC에서는 접속 불가). 다른 Docker 컨테이너에서는 `host.docker.internal:6333`으로 접속합니다.
 - **인증**: `.env`의 `QDRANT_API_KEY`로 API 키 인증 강제
 - **데이터 저장**: `qdrant-data` named volume (컨테이너 재생성 후에도 유지)
 - **healthcheck 없음**: 공식 이미지가 curl/wget이 없는 최소 구성이라 compose 표준 healthcheck를 구성할 수 없습니다. 아래 "동작 확인" 절차로 대신 확인합니다.

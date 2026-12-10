@@ -43,7 +43,10 @@ services:
     ports:
       # 호스트:컨테이너 포트 매핑. 컨테이너 내부 포트는 mongo 기본값(27017)을 그대로 쓰고,
       # 호스트 쪽 포트만 .env의 MONGO_PORT 값으로 매핑한다(redis/mysql/qdrant와 동일한 방식).
-      - "${MONGO_PORT}:27017"
+      # 앞의 127.0.0.1: 이 PC에서만 접속 가능하게 묶는다. 이게 없으면 0.0.0.0(모든 네트워크)으로 열려서
+      # 같은 와이파이/사내망의 다른 PC도 접속을 시도할 수 있다. 이 PC의 프로젝트(127.0.0.1)와
+      # 다른 컨테이너(host.docker.internal)에서의 접속은 그대로 된다.
+      - "127.0.0.1:${MONGO_PORT}:27017"
     depends_on:
       mongodb-keyfile-init:
         # keyFile이 완전히 만들어진 뒤에만 mongodb를 시작(파일이 없으면 기동 자체가 실패함)
