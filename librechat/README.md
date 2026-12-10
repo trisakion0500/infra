@@ -17,17 +17,21 @@ LibreChat은 **ChatGPT처럼 생긴 웹 채팅 화면**을 내 PC에 띄워 주�
    ▼                                          ▼
 librechat-local (이 폴더) ◀──────────── librechat-admin-local (이 폴더, 웹 관리 화면)
    ├──▶ meilisearch:7700           ── librechat-meilisearch-local (이 폴더) : 대화 검색 색인
+   ├──▶ rag_api:8000               ── librechat-rag-api-local (이 폴더)     : 파일 업로드 RAG
+   │                                    ├──▶ vectordb:5432 ── librechat-vectordb-local (이 폴더) : 벡터 저장(pgvector)
+   │                                    └──▶ host.docker.internal:11434 ── ollama-local : bge-m3로 임베딩
    ├──▶ host.docker.internal:27017 ── mongodb-local (mongodb/)  : 계정, 대화 기록 저장
    └──▶ host.docker.internal:11434 ── ollama-local  (ollama/)   : qwen3:8b로 답변 생성
 ```
 
 - **이미지**: `registry.librechat.ai/librechat-ai/librechat:v0.8.9` (본체), `registry.librechat.ai/librechat-ai/librechat-admin-panel:1.1.0` (웹 관리 화면)
 - **대화 검색**: Meilisearch(`getmeili/meilisearch:v1.35.1`). 포트를 내 PC에 열지 않고 LibreChat만 compose 내부 네트워크로 접속합니다(아래 "대화 검색" 참고).
+- **파일 업로드 RAG**: rag_api(`librechat-rag-api-dev-lite:v0.9.1`) + pgvector(`pgvector/pgvector:0.8.0-pg15-trixie`). 임베딩은 Ollama의 `bge-m3`. 둘 다 포트를 열지 않습니다(아래 "파일 업로드 RAG" 참고).
 - **웹 관리 화면**: `127.0.0.1:3090`. 사용자 만들기/역할 변경 등을 브라우저에서 합니다(아래 "사용자 관리" 참고). DB에 직접 붙지 않고 LibreChat 본체 API를 거쳐 동작합니다.
 - **포트**: 호스트 `127.0.0.1:3080` ↔ 컨테이너 `3080`. 이 PC에서만 접속할 수 있습니다. 회원가입을 열어둔 상태로 외부에 노출되면 누구나 가입해서 내 GPU를 쓸 수 있기 때문입니다.
 - **MongoDB**: 따로 띄우지 않고 [`mongodb/`](../mongodb/README.md)의 `librechat` 전용 DB/계정을 씁니다.
 - **모델**: [`ollama/`](../ollama/README.md)의 `qwen3:8b`를 `librechat.yaml`에 등록해서 씁니다.
-- **데이터 저장**: 업로드 파일, 이미지, 로그, 검색 색인 등은 named volume(`librechat-uploads`, `librechat-meili` 등)에 저장됩니다. 대화 기록은 MongoDB에 있습니다.
+- **데이터 저장**: 업로드 파일, 이미지, 로그, 검색 색인, RAG 벡터 등은 named volume(`librechat-uploads`, `librechat-meili`, `librechat-pgdata` 등)에 저장됩니다. 대화 기록은 MongoDB에 있습니다.
 - **healthcheck**: 컨테이너 안에서 `/health` 주소를 호출해 응답 여부를 확인합니다.
 
 ### 왜 `host.docker.internal`로 접속하나요
@@ -38,7 +42,7 @@ MongoDB, Ollama, LibreChat은 각자 다른 폴더의 compose로 떠 있습니�
 
 ### 공식 구성과 다른 점
 
-공식 `docker-compose.yml`은 MongoDB, Meilisearch(대화 검색), pgvector + rag_api(파일 업로드 RAG)까지 한꺼번에 띄웁니다. 여기서는 **본체, 대화 검색(Meilisearch), 웹 관리 화면**만 띄웁니다. 나머지는 아래 "나중에 추가할 것"을 참고하세요.
+공식 `docker-compose.yml`은 MongoDB, Meilisearch(대화 검색), pgvector + rag_api(파일 업로드 RAG)까지 한꺼번에 띄웁니다. 여기서는 MongoDB만 빼고(이 레포의 `mongodb/`를 재사용) 나머지 **본체, 대화 검색, 파일 업로드 RAG, 웹 관리 화면**을 띄웁니다. 임베딩 모델도 이미지에 내장하지 않고 `ollama/`의 bge-m3를 씁니다.
 
 ## 사전 준비
 
@@ -125,8 +129,8 @@ docker compose logs -f librechat
 ```
 
 - `STATUS`가 `Up ... (healthy)`이면 정상입니다. 첫 기동은 1분 정도 `(health: starting)`일 수 있습니다.
-- 로그에 `Server listening` 비슷한 문구가 보이면 준비된 것입니다.
-- `RAG API is either not running or not reachable` 경고는 **정상**입니다. 파일 업로드 RAG(rag_api)를 아직 붙이지 않았다는 뜻이고, 채팅에는 영향이 없습니다. 로그 보기는 `Ctrl + C`로 빠져나옵니다(컨테이너는 계속 돕니다).
+- 로그에 `Server listening` 비슷한 문구가 보이면 준비된 것입니다. 로그 보기는 `Ctrl + C`로 빠져나옵니다(컨테이너는 계속 돕니다).
+- `RAG API is running and reachable`이 보이면 파일 업로드 RAG 서버까지 연결된 것입니다. 반대로 `RAG API is either not running or not reachable` 경고가 나오면 `docker compose ps`로 `librechat-rag-api-local`이 healthy인지 확인하세요.
 - MongoDB 접속 에러(`MongoServerError`, `ECONNREFUSED` 등)가 보이면 아래 "문제 해결"을 보세요.
 
 ### 5. 브라우저 접속 + 관리자 계정 만들기
@@ -178,6 +182,52 @@ Meilisearch는 `MEILI_ENV: production` 모드로 띄웁니다. 기본 모드(dev
 
 `docker-compose.yml`의 Meilisearch 헬스체크는 `localhost`가 아니라 `127.0.0.1`로 접속합니다. 이 이미지 안에서는 `localhost`가 IPv6(`::1`)로 먼저 연결되는데, Meilisearch는 IPv4에서만 듣고 있어서 `localhost`로 쓰면 헬스체크가 계속 실패합니다(그러면 LibreChat도 시작하지 않음).
 
+## 파일 업로드 RAG
+
+채팅창에 파일(txt, pdf, docx 등)을 올리고 "이 문서에서 ○○ 찾아줘"처럼 물으면, 문서 내용을 근거로 답합니다.
+
+### 동작 순서
+
+1. **파일 올리기**: LibreChat이 파일을 rag_api에 넘김 → rag_api가 1,500자 단위로 자르고 → 각 조각을 Ollama의 **bge-m3**로 벡터로 바꿔 → **pgvector**(vectordb)에 저장
+2. **질문하기**: rag_api가 질문을 bge-m3로 벡터로 바꿔 → pgvector에서 가장 비슷한 조각들을 찾아 LibreChat에 돌려줌
+3. **답변**: LibreChat이 찾은 조각을 질문과 함께 채팅 모델(qwen3:8b)에 넘겨 답을 만듦
+
+즉 "찾아오기"는 rag_api + pgvector + bge-m3가, "답 쓰기"는 qwen3:8b가 맡습니다.
+
+### 쓰는 법
+
+1. 채팅 입력창의 **클립(첨부) 아이콘**을 누르고 **파일 검색용으로 업로드**(Upload for File Search) 쪽을 골라 파일을 올립니다.
+2. 업로드가 끝나면 그 파일에 대해 질문합니다.
+
+### 알아둘 점
+
+- **Qdrant(`qdrant/`)와는 별개입니다.** LibreChat의 rag_api가 Qdrant를 지원하지 않아서 LibreChat 전용 pgvector를 따로 둡니다. 둘 다 bge-m3 벡터를 쓰지만 데이터는 섞이지 않습니다.
+- **rag_api는 로그인한 사용자의 요청만 받습니다.** `.env`의 `JWT_SECRET`(LibreChat 로그인 토큰 서명 키)으로 요청을 검증합니다. 토큰 없이 요청하면 `401`이 나옵니다. 그래서 LibreChat과 rag_api는 반드시 같은 `JWT_SECRET`을 써야 합니다(compose가 같은 `.env` 값을 넘겨줌).
+- **임베딩 모델을 바꾸면 기존 벡터를 못 씁니다.** 모델마다 벡터의 크기와 의미가 다르기 때문입니다. `RAG_EMBEDDINGS_MODEL`을 바꿀 때는 `librechat-pgdata` 볼륨을 지우고 파일을 다시 올려야 합니다.
+- 파일을 처리하는 동안 bge-m3(약 0.7GB)가 GPU에 올라갑니다. qwen3:8b(약 5.6GB)와 같이 올라가도 12GB 안에 들어갑니다.
+- **파일 검색용으로 올린 파일 삭제**에는 `librechat.yaml`의 `fileConfig` 두 값이 필요합니다. 둘 다 구버전 LibreChat과 섞여 쓸 때 데이터가 꼬이지 않게 하는 안전장치라 기본으로 꺼져 있고, 처음부터 v0.8.9 하나만 쓰는 이 구성에서는 켜 두면 됩니다.
+
+  | 설정 | 없을 때 삭제 시 로그 에러 |
+  |---|---|
+  | `retainedFileCleanup: true` | `Retained file cleanup requires upgraded readers` |
+  | `vectorOwnershipTrackingStart: "<설치 직전 시각(UTC)>"` | `Vector ownership predates the safe writer rollout` |
+
+  켠 뒤에는 LibreChat을 v0.8.9보다 낮은 버전으로 되돌리지 마세요. 구버전에서 쓰던 데이터를 옮겨오는 경우에는 `vectorOwnershipTrackingStart`를 그대로 쓰면 안 됩니다(구버전이 올린 파일의 벡터 주인 기록이 불완전하기 때문).
+- 이미지(-lite)에는 OCR이 없어서, 스캔한 PDF처럼 글자가 이미지로 된 파일은 내용을 읽지 못합니다.
+
+### 동작 확인
+
+```powershell
+# LibreChat이 RAG 서버에 접속되는지 ("RAG API is running and reachable"이 보이면 정상)
+docker compose logs librechat | Select-String "RAG API"
+
+# rag_api가 Ollama 임베딩을 쓰도록 떴는지 ("OllamaEmbeddings"가 보이면 정상)
+docker compose logs rag_api | Select-String "Initialized embeddings"
+
+# 파일을 올린 직후 bge-m3가 GPU에 올라왔는지
+docker exec ollama-local ollama ps
+```
+
 ## 사용자 관리
 
 회원가입을 막아 두었으므로 새 사용자는 관리자가 직접 만듭니다. 이렇게 만든 계정은 일반 사용자(`USER`)입니다(관리자는 처음 가입한 계정뿐).
@@ -216,6 +266,17 @@ docker exec librechat-local npm run user-stats          # 사용자별 대화/�
 - **로그인은 주소마다 따로입니다.** 브라우저는 로그인 쿠키를 주소(호스트 이름)별로 저장합니다. 그래서 `localhost`에서 로그인해도 `127.0.0.1`로 들어가면 다시 로그인해야 합니다. 계정과 대화는 같으니 어느 쪽으로 로그인해도 같은 내용이 보입니다.
 - **`.env`의 `DOMAIN_CLIENT`/`DOMAIN_SERVER`는 `localhost`로 되어 있습니다.** 이 값은 LibreChat이 화면 이동이나 공유 링크를 만들 때 쓰는 주소라서, 링크는 `localhost` 주소로 만들어집니다. 접속 자체에는 영향이 없습니다.
 - 두 주소 모두 로그인 유지와 채팅이 되는 것을 확인했습니다. 헷갈리지 않게 평소에는 한 주소(`localhost`)로 정해서 쓰는 것을 권장합니다.
+
+## 생각 모드 / 빠른 모드
+
+모델 선택 메뉴에 같은 `qwen3:8b`가 두 엔드포인트로 나옵니다.
+
+| 엔드포인트 | 표시 이름 | 동작 | 이럴 때 |
+|---|---|---|---|
+| `Ollama` | Ollama 생각 | 답하기 전에 생각 과정(thinking)을 먼저 만듦 | 수학, 논리, 코드, 여러 단계 추론 |
+| `Ollama-Fast` | Ollama 빠름 | 생각 없이 바로 답함 | 일상 대화, 번역, 요약, 간단한 질문 |
+
+빠른 모드는 `librechat.yaml`의 `addParams`로 매 요청에 `reasoning_effort: "none"`을 덧붙여서 생각을 끕니다. Ollama의 OpenAI 호환 주소(`/v1`)에서는 `think: false`가 무시되고 이 값이어야 꺼집니다. 간단한 질문 기준으로 응답이 수십 배 빨라지지만, 어려운 질문은 실수가 늘어나니 생각 모드를 쓰세요.
 
 ## 모델 추가/변경
 
@@ -266,7 +327,7 @@ docker compose down
 docker compose down -v
 ```
 
-`-v`는 이 폴더의 named volume(업로드 파일, 이미지, 로그, 검색 색인)을 지웁니다. 검색 색인은 다음 기동 때 MongoDB에서 다시 만들어집니다. **계정과 대화 기록은 MongoDB에 있으므로 이 명령으로는 지워지지 않습니다.**
+`-v`는 이 폴더의 named volume(업로드 파일, 이미지, 로그, 검색 색인, RAG 벡터 DB)을 지웁니다. 검색 색인은 다음 기동 때 MongoDB에서 다시 만들어지지만, **RAG 벡터는 다시 만들어지지 않으므로 파일 검색에 쓰던 파일은 다시 올려야 합니다.** **계정과 대화 기록은 MongoDB에 있으므로 이 명령으로는 지워지지 않습니다.**
 
 ### 3. 계정/대화 기록까지 완전히 지우기
 
@@ -303,7 +364,6 @@ Ollama는 내 PC의 `127.0.0.1`에만 열려 있습니다. Docker Desktop은 보
 
 ## 나중에 추가할 것
 
-- **rag_api + pgvector (파일 업로드 RAG)**: 채팅에 파일을 올려서 그 내용으로 답하게 하는 기능입니다. 임베딩은 Ollama의 `bge-m3`를 씁니다.
 - **클라우드 모델 (Claude, GPT 등)**: 각 서비스의 API 키를 `.env`에 넣으면 같은 화면에서 쓸 수 있습니다.
 
 ## 접속 정보

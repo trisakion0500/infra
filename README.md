@@ -17,7 +17,7 @@
 | [`qdrant/`](./qdrant/README.md) | 로컬 개발용 Qdrant 벡터(vector) 검색 DB (RAG/시맨틱 검색용) | Docker Compose |
 | [`mongodb/`](./mongodb/README.md) | 로컬 개발용 MongoDB 서버 (문서 지향 NoSQL DB) | Docker Compose |
 | [`ollama/`](./ollama/README.md) | 로컬 LLM 실행 서버 (NVIDIA GPU 사용, 127.0.0.1 전용) | Docker Compose |
-| [`librechat/`](./librechat/README.md) | ChatGPT 형태의 웹 채팅 화면 (`mongodb/`, `ollama/` 재사용, 대화 검색·웹 관리 화면 포함, 127.0.0.1 전용) | Docker Compose |
+| [`librechat/`](./librechat/README.md) | ChatGPT 형태의 웹 채팅 화면 (`mongodb/`, `ollama/` 재사용, 대화 검색·파일 RAG·웹 관리 화면 포함, 127.0.0.1 전용) | Docker Compose |
 
 각 폴더의 `README.md`에 상세 실행 가이드가 있습니다.
 

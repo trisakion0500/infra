@@ -1,12 +1,12 @@
 # =============================================================================
 # LibreChat 로컬 개발 환경용 Docker Compose 설정
 # LibreChat은 ChatGPT와 비슷한 웹 채팅 화면을 제공하는 오픈소스 프로그램이다.
-# 여기서는 "본체(librechat)", "대화 검색(meilisearch)", "웹 관리 화면(admin-panel)"을 띄우고,
+# 여기서는 "본체(librechat)", "대화 검색(meilisearch)", "파일 RAG(rag_api, vectordb)", "웹 관리 화면(admin-panel)"을 띄우고,
 # 나머지는 이 레포의 기존 구성 요소를 재사용한다.
 #   - 사용자/대화 저장  : mongodb/ 의 MongoDB (librechat 전용 DB/계정)
 #   - 채팅 모델        : ollama/ 의 Ollama (qwen3:8b)
 #   - 대화 검색        : 이 파일의 meilisearch 컨테이너
-# 파일 업로드 RAG(rag_api + pgvector)는 아직 넣지 않았다(README "나중에 추가할 것" 참고).
+#   - 파일 업로드 RAG  : 이 파일의 rag_api + vectordb(pgvector) 컨테이너, 임베딩은 Ollama의 bge-m3
 #
 # 공식 docker-compose.yml과 다른 점
 #   - 공식 파일은 MongoDB/Meilisearch/pgvector/rag_api까지 한꺼번에 띄우지만, 여기서는 본체만 띄운다
@@ -69,6 +69,80 @@ services:
       meilisearch:
         # 대화 검색 엔진이 먼저 떠 있어야 LibreChat이 시작하면서 기존 대화를 동기화할 수 있다
         condition: service_healthy
+      rag_api:
+        # LibreChat은 시작할 때 RAG API에 접속되는지 확인하므로 먼저 떠 있게 한다
+        condition: service_healthy
+
+  # 파일 업로드 RAG의 벡터 DB(pgvector = PostgreSQL + 벡터 검색 확장).
+  # 업로드한 파일을 조각(chunk)으로 나눈 뒤, 각 조각을 bge-m3로 만든 벡터와 함께 여기에 저장한다.
+  # 이 레포의 qdrant/와는 별개다: LibreChat의 rag_api가 Qdrant를 지원하지 않아 LibreChat 전용으로 둔다.
+  vectordb:
+    # LibreChat v0.8.9 공식 docker-compose.yml과 같은 버전 (pgvector 0.8.0 + PostgreSQL 15)
+    image: pgvector/pgvector:0.8.0-pg15-trixie
+    container_name: librechat-vectordb-local
+    restart: unless-stopped
+    # ports를 열지 않았다: rag_api만 compose 내부 네트워크로 접속한다.
+    environment:
+      # 이미지가 최초 기동(볼륨이 비어있을 때) 시에만 읽어 DB와 계정을 만든다(mysql/mongodb와 같은 관례).
+      # 이미 만들어진 뒤에 값을 바꾸면 적용되지 않으니, 바꾸려면 볼륨을 지우고 새로 만들어야 한다.
+      POSTGRES_DB: ${RAG_POSTGRES_DB}
+      POSTGRES_USER: ${RAG_POSTGRES_USER}
+      POSTGRES_PASSWORD: ${RAG_POSTGRES_PASSWORD:?.env에 RAG_POSTGRES_PASSWORD를 채워야 합니다}
+    volumes:
+      - librechat-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # 이미지에 들어있는 pg_isready로 DB가 접속을 받을 준비가 됐는지 확인
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # 파일 업로드 RAG 서버. LibreChat에서 파일을 올리면
+  #   1) 파일을 읽어 조각으로 나누고  2) Ollama의 bge-m3로 벡터를 만들어  3) vectordb에 저장한다.
+  # 질문할 때는 질문을 벡터로 바꿔 vectordb에서 관련 조각을 찾아 LibreChat에 돌려주고,
+  # LibreChat이 그 조각을 질문과 함께 채팅 모델(qwen3:8b)에 넘겨 답을 만든다.
+  rag_api:
+    # -lite: 임베딩 모델을 이미지 안에 내장하지 않은 가벼운 버전. 임베딩은 Ollama에 맡기므로 이걸로 충분하다.
+    # LibreChat v0.8.9와 같은 시기에 나온 버전으로 고정 (https://github.com/danny-avila/rag_api/releases)
+    image: registry.librechat.ai/librechat-ai/librechat-rag-api-dev-lite:v0.9.1
+    container_name: librechat-rag-api-local
+    restart: unless-stopped
+    # ports를 열지 않았다: LibreChat만 compose 내부 네트워크로 http://rag_api:8000 에 접속한다.
+    # env_file로 .env를 통째로 넘기지 않고 필요한 값만 넘긴다(MongoDB 접속 정보 등 불필요한 비밀이 섞이지 않게).
+    environment:
+      # 벡터 DB 접속 정보 (위 vectordb 서비스)
+      VECTOR_DB_TYPE: pgvector
+      DB_HOST: vectordb
+      DB_PORT: 5432
+      POSTGRES_DB: ${RAG_POSTGRES_DB}
+      POSTGRES_USER: ${RAG_POSTGRES_USER}
+      POSTGRES_PASSWORD: ${RAG_POSTGRES_PASSWORD}
+      RAG_PORT: 8000
+      # LibreChat이 보내는 로그인 토큰을 검증하는 키. LibreChat의 JWT_SECRET과 반드시 같아야 한다.
+      # 이 값이 있어야 로그인한 사용자의 요청만 받는다(없으면 인증 없이 아무 요청이나 받음).
+      JWT_SECRET: ${JWT_SECRET:?.env에 JWT_SECRET을 채워야 합니다}
+      # 임베딩: Ollama의 bge-m3 사용 (ollama/README.md "임베딩 모델 사용하기" 참고)
+      EMBEDDINGS_PROVIDER: ollama
+      EMBEDDINGS_MODEL: ${RAG_EMBEDDINGS_MODEL}
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
+      # 파일을 몇 글자 단위로 자를지, 이웃 조각과 몇 글자를 겹칠지(기본값). 겹치게 자르면 문장이
+      # 조각 경계에서 잘려도 앞뒤 맥락이 남는다.
+      CHUNK_SIZE: 1500
+      CHUNK_OVERLAP: 100
+    # Ollama(ollama/ 폴더)는 다른 compose에 있어서 내 PC를 거쳐 접속한다(librechat 서비스와 같은 이유)
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      vectordb:
+        condition: service_healthy
+    healthcheck:
+      # 이미지에 항상 있는 python으로 /health 주소를 호출해 응답을 확인한다.
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health').status==200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
 
   # 대화 검색 엔진(Meilisearch). 사이드바 검색창에서 예전 대화를 키워드로 찾는 기능을 담당한다.
   # 대화 원본은 MongoDB에 있고, 여기에는 검색용 색인(목차)만 만든다. 그래서 이 데이터가 날아가도
@@ -141,3 +215,4 @@ volumes:
   librechat-logs:
   librechat-data:
   librechat-meili:
+  librechat-pgdata:
