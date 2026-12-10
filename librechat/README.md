@@ -174,6 +174,8 @@ docker compose logs librechat | Select-String "syncWithMeili|indexSync"
 
 `[indexSync] Sync completed successfully`가 보이면 정상입니다.
 
+Meilisearch는 `MEILI_ENV: production` 모드로 띄웁니다. 기본 모드(development)는 `.env`에 `MEILI_MASTER_KEY`를 빠뜨리면 **인증 없이** 그냥 떠 버리는데, production 모드는 키가 없거나 짧으면 아예 시작을 거부합니다. compose 쪽도 키가 비어 있으면 `MEILI_MASTER_KEY를 채워야 합니다` 메시지를 내고 실행을 멈춥니다. 키 없이 요청하면 `401 Unauthorized`가 나오는 게 정상입니다.
+
 `docker-compose.yml`의 Meilisearch 헬스체크는 `localhost`가 아니라 `127.0.0.1`로 접속합니다. 이 이미지 안에서는 `localhost`가 IPv6(`::1`)로 먼저 연결되는데, Meilisearch는 IPv4에서만 듣고 있어서 `localhost`로 쓰면 헬스체크가 계속 실패합니다(그러면 LibreChat도 시작하지 않음).
 
 ## 사용자 관리

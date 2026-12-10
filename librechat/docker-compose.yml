@@ -84,7 +84,12 @@ services:
     # 내 PC(브라우저 등)에서 직접 쓸 일은 없기 때문이다. 외부에 안 열면 그만큼 안전하다.
     environment:
       # 검색 엔진 접속용 비밀 키. LibreChat도 같은 값(.env의 MEILI_MASTER_KEY)으로 접속한다.
-      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY}
+      # :? 문법 — .env에 값이 없거나 비어 있으면 compose가 이 메시지를 내고 실행 자체를 거부한다.
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:?.env에 MEILI_MASTER_KEY를 채워야 합니다}
+      # production 모드: 마스터 키가 없거나 16바이트보다 짧으면 Meilisearch가 시작을 거부한다.
+      # 기본값(development)은 키가 비어 있으면 "인증 없이" 그냥 떠버리므로, 실수로 키를 빠뜨려도
+      # 열린 채로 돌지 않게 막는 안전장치다.
+      MEILI_ENV: production
       # Meilisearch 회사로 사용 통계를 보내지 않음
       MEILI_NO_ANALYTICS: "true"
     volumes:
