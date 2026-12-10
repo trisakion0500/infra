@@ -5,6 +5,9 @@
 # Claude Code용 개인 작업 메모 (레포 문서가 아님)
 CLAUDE.md
 
+# archify 다이어그램 작업 폴더 (생성물, 레포 문서가 아님)
+.archify/
+
 # OS/에디터
 .DS_Store
 Thumbs.db
