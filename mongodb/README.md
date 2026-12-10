@@ -15,6 +15,7 @@ MongoDB는 **문서(document) 지향 NoSQL 데이터베이스**입니다. 테이
 - **포트**: 호스트 `27017` ↔ 컨테이너 `27017`
 - **인증**: `.env`의 `MONGO_ROOT_USERNAME` / `MONGO_ROOT_PASSWORD`로 관리자 계정 인증 강제
 - **앱 계정**: `init/01-create-app-user.js`가 최초 기동 시 `MONGO_APP_DATABASE`(메인)와 `MONGO_APP_DATABASE_LOG`(로그) 두 데이터베이스에 **각각 독립적으로** non-root 계정을 생성한다(메인은 `MONGO_APP_USERNAME`/`MONGO_APP_PASSWORD`, 로그는 `MONGO_APP_USERNAME_LOG`/`MONGO_APP_PASSWORD_LOG` — 아이디/비밀번호가 서로 달라도 되고, 같게 두고 싶으면 두 값을 같게 채우면 된다). MongoDB 계정은 MySQL과 달리 특정 DB에 종속되어 만들어지므로(그 DB가 곧 `authSource`), 한 계정이 두 DB에 role만 걸치는 방식 대신 DB마다 계정을 따로 둬서 한쪽 DB(계정 포함)를 지우거나 재생성해도, 혹은 한쪽 계정 정보가 유출돼도 다른 쪽 접근에 영향이 없도록 했다.
+- **LibreChat 계정**: `init/02-create-librechat-user.js`가 같은 방식으로 `MONGO_LIBRECHAT_DATABASE`(기본 `librechat`) DB에 LibreChat 전용 계정을 만든다. 자세한 내용은 아래 "LibreChat 전용 계정" 참고.
 - **Replica Set**: single-node replica set(`rs0`)으로 초기화되어 있다. 노드가 1개뿐이어도 트랜잭션(multi-document transaction), change streams(컬렉션 변경 실시간 구독) 같은 기능을 쓰려면 replica set이어야 한다. `mongodb-init-replset` 컨테이너가 `mongodb`가 healthy해진 뒤 `rs.initiate()`를 1회 실행하고 종료된다(`docker compose ps`에 `Exited (0)`으로 보여도 정상).
 - **keyFile**: auth(계정 인증)와 replica set을 같이 켜면 MongoDB가 멤버 간 내부 인증용 키파일을 요구한다(멤버가 1개뿐이어도 마찬가지). `mongodb-keyfile-init` 컨테이너가 `mongodb`보다 먼저 떠서 랜덤 키를 생성하고 `mongodb` 유저 소유·600 이하 권한으로 맞춘 뒤 종료된다(`Exited (0)` 정상). 이 컨테이너가 도는 이유는 Windows에서 바인드 마운트로는 Linux 파일 권한/소유권을 맞출 수 없기 때문 — 그래서 named volume(`mongodb-keyfile`) 안에서 만든다.
 - **데이터 저장**: `mongodb-data` named volume (컨테이너 재생성 후에도 유지)
@@ -39,6 +40,9 @@ MONGO_APP_USERNAME=app
 MONGO_APP_PASSWORD=changeme
 MONGO_APP_USERNAME_LOG=app_log
 MONGO_APP_PASSWORD_LOG=changeme2
+MONGO_LIBRECHAT_DATABASE=librechat
+MONGO_LIBRECHAT_USERNAME=librechat
+MONGO_LIBRECHAT_PASSWORD=changeme3
 ```
 
 `docker-compose.yml`에 계정 정보를 직접 하드코딩하지 않고 `.env`로 분리해두었으므로, 이 값만 바꾸면 됩니다. `.env`는 git에 커밋하지 않는 것을 권장합니다(`.gitignore`에 추가). 실제 값 없이 구조만 보고 싶다면 `.env.sample`을 참고하세요.
@@ -257,6 +261,61 @@ docker compose down -v
 
 ```bash
 docker compose down -v --rmi all
+```
+
+## LibreChat 전용 계정
+
+LibreChat(`librechat/` 폴더)은 사용자/대화 기록을 MongoDB에 저장합니다. MongoDB를 하나 더 띄우지 않고 이 MongoDB를 같이 쓰되, **LibreChat 전용 DB(`librechat`)와 그 DB에만 권한이 있는 계정**을 따로 둡니다. 이렇게 하면 LibreChat이 다른 프로젝트의 DB를 건드릴 수 없고, 나중에 LibreChat을 지울 때 `librechat` DB만 지우면 됩니다.
+
+### 처음 띄우는 경우 (볼륨이 비어있을 때)
+
+`init/02-create-librechat-user.js`가 `.env`의 `MONGO_LIBRECHAT_*` 값을 읽어 자동으로 생성합니다. 따로 할 일이 없습니다.
+
+### 이미 띄워 쓰고 있는 경우 (볼륨에 데이터가 있을 때)
+
+`init/` 스크립트는 **볼륨이 비어있는 최초 기동 때만** 실행되므로, 기존 데이터를 유지한 채 계정을 추가하려면 관리자(root) 계정으로 직접 한 번 만들어야 합니다. `.env`에 `MONGO_LIBRECHAT_*` 값을 먼저 넣은 뒤, 같은 값으로 아래를 실행합니다(PowerShell).
+
+```powershell
+docker exec mongodb-local mongosh --quiet -u admin -p <ROOT_비밀번호> --authenticationDatabase admin --eval "db.getSiblingDB('librechat').createUser({user:'librechat', pwd:'<LIBRECHAT_비밀번호>', roles:[{role:'readWrite', db:'librechat'}]})"
+```
+
+`{ ok: 1 }`이 나오면 성공입니다. 이미 있는 계정이면 `User "librechat@librechat" already exists` 에러가 나는데, 이미 만들어져 있다는 뜻이므로 무시하면 됩니다.
+
+<details>
+<summary>명령어 설명</summary>
+
+-   ```
+    docker exec mongodb-local        실행 중인 mongodb-local 컨테이너 안에서 명령 실행
+    mongosh --quiet                  MongoDB 셸 실행 (--quiet: 접속 안내 문구 생략)
+    -u admin -p ...                  관리자 계정으로 로그인 (계정을 만들 권한은 관리자에게만 있음)
+    --authenticationDatabase admin   관리자 계정은 admin DB에 만들어져 있으므로 admin에서 인증
+    --eval "..."                     셸을 열지 않고 따옴표 안의 명령만 실행하고 종료
+
+    db.getSiblingDB('librechat')     librechat DB로 전환 (DB는 없어도 됨 — 첫 데이터가 들어올 때 자동 생성)
+    .createUser({...})               그 DB에 계정을 만든다. 계정이 librechat DB에 속하므로
+                                     접속할 때 authSource도 librechat이 된다
+    roles: [{role:'readWrite', db:'librechat'}]
+                                     librechat DB에서만 읽기/쓰기 가능. 다른 DB는 접근 불가
+    ```
+
+</details>
+
+### 확인
+
+```powershell
+# librechat 계정으로 자기 DB 접속 (ping 성공해야 함)
+docker exec mongodb-local mongosh librechat --quiet -u librechat -p <LIBRECHAT_비밀번호> --authenticationDatabase librechat --eval "db.runCommand({ ping: 1 })"
+
+# 다른 DB는 거부되어야 정상 (not authorized 에러가 나면 권한 분리가 잘 된 것)
+docker exec mongodb-local mongosh enhance_or_bust --quiet -u librechat -p <LIBRECHAT_비밀번호> --authenticationDatabase librechat --eval "db.x.findOne()"
+```
+
+### LibreChat에서 접속할 때 주의 (`directConnection=true`)
+
+LibreChat은 컨테이너 안에서 돌기 때문에 `127.0.0.1`이 아니라 `host.docker.internal`로 접속합니다. 그런데 이 MongoDB의 replica set 멤버 주소는 `127.0.0.1:27017`로 등록되어 있어서, 드라이버가 replica set 정보를 보고 `127.0.0.1:27017`로 다시 접속하려 하면 **LibreChat 컨테이너 자기 자신**을 가리키게 되어 연결이 실패합니다. `directConnection=true`를 붙이면 replica set 주소를 따라가지 않고 지정한 주소에만 직접 붙으므로 이 문제가 없습니다.
+
+```
+mongodb://librechat:<LIBRECHAT_비밀번호>@host.docker.internal:27017/librechat?authSource=librechat&directConnection=true
 ```
 
 ## 애플리케이션 연결 정보

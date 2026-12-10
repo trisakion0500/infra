@@ -36,6 +36,10 @@ services:
       MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD}
       MONGO_APP_USERNAME_LOG: ${MONGO_APP_USERNAME_LOG}
       MONGO_APP_PASSWORD_LOG: ${MONGO_APP_PASSWORD_LOG}
+      # LibreChat 전용 DB/계정 (위와 같은 방식으로 init 스크립트가 읽음)
+      MONGO_LIBRECHAT_DATABASE: ${MONGO_LIBRECHAT_DATABASE}
+      MONGO_LIBRECHAT_USERNAME: ${MONGO_LIBRECHAT_USERNAME}
+      MONGO_LIBRECHAT_PASSWORD: ${MONGO_LIBRECHAT_PASSWORD}
     ports:
       # 호스트:컨테이너 포트 매핑. 컨테이너 내부 포트는 mongo 기본값(27017)을 그대로 쓰고,
       # 호스트 쪽 포트만 .env의 MONGO_PORT 값으로 매핑한다(redis/mysql/qdrant와 동일한 방식).
