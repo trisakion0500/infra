@@ -80,7 +80,7 @@ docker compose logs ollama | Select-String "inference compute"
 컨테이너를 띄운 직후에는 모델이 하나도 없습니다. 컨테이너 안의 `ollama` 명령으로 모델을 받습니다.
 
 ```powershell
-docker exec -it ollama-local ollama pull qwen2.5:7b
+docker exec -it ollama-local ollama pull qwen3:8b
 ```
 
 <details>
@@ -91,7 +91,7 @@ docker exec -it ollama-local ollama pull qwen2.5:7b
     -it                -i(입력 연결) + -t(터미널 할당). 다운로드 진행률 표시나 대화형 실행에 필요
     ollama-local       컨테이너 이름 (docker-compose.yml의 container_name)
     ollama pull <모델>  Ollama 공식 라이브러리(https://ollama.com/library)에서 모델을 내려받음
-    qwen2.5:7b         <모델이름>:<크기/변형> 형식. 태그를 생략하면 :latest
+    qwen3:8b           <모델이름>:<크기/변형> 형식. 태그를 생략하면 :latest
     ```
 
 </details>
@@ -102,7 +102,7 @@ docker exec -it ollama-local ollama pull qwen2.5:7b
 
 ```powershell
 # 대화형으로 바로 실행해 보기 (/bye 로 종료)
-docker exec -it ollama-local ollama run qwen2.5:7b
+docker exec -it ollama-local ollama run qwen3:8b
 
 # 지금 메모리에 올라가 있는 모델과 GPU 사용 비율 확인
 docker exec ollama-local ollama ps
@@ -130,6 +130,87 @@ irm http://127.0.0.1:11434
 (irm http://127.0.0.1:11434/api/tags).models | Select-Object name, size
 ```
 
+## 채팅 모델 사용하기 (qwen3:8b)
+
+`qwen3:8b`는 대화/텍스트 생성용 모델입니다. 한국어 답변 품질이 괜찮고, RTX 3060 12GB에 통째로 올라가서 빠릅니다. LibreChat 같은 채팅 UI에서 고르는 모델이 이런 채팅 모델입니다(`bge-m3`는 임베딩 전용이라 채팅에 쓸 수 없음).
+
+| 항목 | 값 |
+|---|---|
+| 다운로드 크기 | 약 5.2GB |
+| VRAM 사용량 | 약 6GB (대화가 길어지면 조금 더 늘어남) |
+| 특징 | 답하기 전에 생각하는 과정(thinking)을 먼저 출력하는 모드가 기본으로 켜져 있음 |
+
+### 1. 내려받기
+
+```powershell
+docker exec -it ollama-local ollama pull qwen3:8b
+```
+
+5GB가 넘어서 네트워크에 따라 몇 분 걸립니다. 끝나면 목록에 보이는지 확인합니다.
+
+```powershell
+docker exec ollama-local ollama list
+```
+
+`qwen3:8b`와 기존 `bge-m3`가 함께 보이면 성공입니다. 두 모델은 서로 독립이라 같이 설치해 둬도 됩니다.
+
+### 2. 대화해 보기
+
+```powershell
+docker exec -it ollama-local ollama run qwen3:8b
+```
+
+`>>>` 프롬프트가 나오면 "안녕, 자기소개 해줘"처럼 입력해 봅니다. 종료는 `/bye`입니다.
+
+답변 앞에 `Thinking...` 으로 시작하는 생각 과정이 먼저 나오는데, qwen3의 정상 동작입니다. 생각 과정 없이 바로 답만 받고 싶으면 `--think=false`를 붙여 실행합니다.
+
+```powershell
+docker exec -it ollama-local ollama run qwen3:8b --think=false
+```
+
+### 3. GPU에서 도는지 확인
+
+대화창을 연 상태에서(또는 대화 직후 5분 이내에) **다른 PowerShell 창**에서 실행합니다.
+
+```powershell
+docker exec ollama-local ollama ps
+```
+
+`qwen3:8b` 줄의 `PROCESSOR`가 `100% GPU`이면 정상입니다. Ollama는 마지막 요청 후 5분이 지나면 모델을 메모리에서 내리므로, 그 뒤에는 목록이 비어 있어도 정상입니다.
+
+### 4. API로 호출해 보기 (PowerShell)
+
+LibreChat 같은 프로그램은 이 API로 모델을 부릅니다.
+
+```powershell
+$body = @{
+  model    = "qwen3:8b"
+  messages = @(@{ role = "user"; content = "한 문장으로 자기소개 해줘" })
+  stream   = $false
+  think    = $false
+} | ConvertTo-Json -Depth 3
+$r = irm -Method Post -Uri http://127.0.0.1:11434/api/chat -ContentType "application/json" -Body ([Text.Encoding]::UTF8.GetBytes($body))
+$r.message.content
+```
+
+<details>
+<summary>명령어 설명</summary>
+
+-   ```
+    messages           대화 내용 배열. role은 user(사용자)/assistant(모델)/system(지시문)
+    stream = $false    답변을 한 글자씩 나눠 받지 않고 완성된 답 하나로 받음
+    think  = $false    생각 과정 없이 답만 받음 (켜두면 $r.message.thinking에 생각 과정이 따로 담김)
+    ConvertTo-Json -Depth 3
+                       배열 안의 객체(messages)까지 JSON으로 바꾸려면 깊이를 늘려야 함.
+                       기본값(2)이면 안쪽이 문자열로 뭉개져서 에러가 남
+    UTF8.GetBytes(...) 한글이 깨지지 않게 UTF-8로 보냄 (아래 bge-m3 항목의 주의 참고)
+    /api/chat          Ollama의 대화 API. OpenAI 호환 주소(/v1/chat/completions)도 지원함
+    ```
+
+</details>
+
+한국어 답변이 나오면 성공입니다.
+
 ## 임베딩 모델 사용하기 (bge-m3)
 
 `bge-m3`는 대화용이 아니라 **문장을 벡터(숫자 배열)로 바꾸는 임베딩 전용 모델**입니다. 한국어를 포함한 다국어를 잘 처리해서 한국어 문서 RAG에 많이 씁니다. `ollama run`으로 대화하는 모델이 아니므로 API로 벡터를 받아서 씁니다.
@@ -145,6 +226,14 @@ irm http://127.0.0.1:11434
 ```powershell
 docker exec -it ollama-local ollama pull bge-m3
 ```
+
+끝나면 목록에 보이는지 확인합니다.
+
+```powershell
+docker exec ollama-local ollama list
+```
+
+`bge-m3:latest`가 보이면 성공입니다.
 
 ### 2. PowerShell로 임베딩 만들어 보기
 
