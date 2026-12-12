@@ -14,6 +14,27 @@
 #   - 포트를 127.0.0.1에만 열었다(같은 네트워크의 다른 PC에서 접속 불가)
 # =============================================================================
 
+# 로그 크기 제한 (아래 5개 서비스가 함께 쓰는 설정).
+# Docker 기본값은 컨테이너가 출력한 로그(`docker logs`로 보는 그 로그)를 파일 하나에 제한 없이
+# 계속 쌓아서, 오래 켜 두면 디스크를 계속 차지한다.
+#   driver: json-file : Docker 기본 로그 방식(바꾸지 않고 명시만 함)
+#   max-size: "10m"   : 로그 파일 하나가 10MB가 되면 새 파일로 넘어간다
+#   max-file: "3"     : 파일을 3개까지만 두고 가장 오래된 것부터 지운다 → 컨테이너당 최대 약 30MB
+# 값은 따옴표로 감싼 문자열로 쓴다(Docker가 이 옵션 값을 문자열로만 받음).
+# 참고: librechat 서비스가 librechat-logs 볼륨(/app/logs)에 따로 쓰는 앱 로그 파일은 이 설정과 별개다.
+#
+# 문법 설명
+#   x- 로 시작하는 최상위 항목은 compose가 무시하는 "메모장" 영역이라 공용 설정을 적어두기 좋다.
+#   &default-logging 은 이 설정에 이름표(YAML 앵커)를 붙이는 것이고,
+#   각 서비스의 `logging: *default-logging` 은 "이름표 붙은 설정을 그대로 가져와라"라는 뜻이다.
+#   같은 내용을 서비스마다 복사하지 않아도 되고, 값을 바꿀 때 여기 한 곳만 고치면 된다.
+# 바꾼 뒤에는 `docker compose up -d`로 컨테이너를 다시 만들어야 적용된다(restart만으로는 안 바뀜).
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   librechat:
     # 특정 버전으로 고정(다른 구성 요소와 같은 이유: 재현성, 예고 없는 변경 방지).
@@ -25,6 +46,8 @@ services:
     container_name: librechat-local
     # 컨테이너가 비정상 종료되면 자동 재시작. 단, 사용자가 명시적으로 stop한 경우는 재시작하지 않음
     restart: unless-stopped
+    # 로그 크기 제한 (파일 맨 위 x-logging 참고)
+    logging: *default-logging
     ports:
       # 호스트:컨테이너 포트 매핑. 앞에 127.0.0.1을 붙여 이 PC에서만 접속 가능하게 한다
       # (ollama와 같은 이유: 회원가입을 열어둔 상태에서 외부에 노출되면 누구나 가입해서 내 GPU를 쓸 수 있음).
@@ -81,6 +104,7 @@ services:
     image: pgvector/pgvector:0.8.0-pg15-trixie
     container_name: librechat-vectordb-local
     restart: unless-stopped
+    logging: *default-logging
     # ports를 열지 않았다: rag_api만 compose 내부 네트워크로 접속한다.
     environment:
       # 이미지가 최초 기동(볼륨이 비어있을 때) 시에만 읽어 DB와 계정을 만든다(mysql/mongodb와 같은 관례).
@@ -108,6 +132,7 @@ services:
     image: registry.librechat.ai/librechat-ai/librechat-rag-api-dev-lite:v0.9.1
     container_name: librechat-rag-api-local
     restart: unless-stopped
+    logging: *default-logging
     # ports를 열지 않았다: LibreChat만 compose 내부 네트워크로 http://rag_api:8000 에 접속한다.
     # env_file로 .env를 통째로 넘기지 않고 필요한 값만 넘긴다(MongoDB 접속 정보 등 불필요한 비밀이 섞이지 않게).
     environment:
@@ -154,6 +179,7 @@ services:
     image: getmeili/meilisearch:v1.35.1
     container_name: librechat-meilisearch-local
     restart: unless-stopped
+    logging: *default-logging
     # ports를 열지 않았다: LibreChat만 같은 compose 네트워크 안에서 http://meilisearch:7700 으로 접속하고,
     # 내 PC(브라우저 등)에서 직접 쓸 일은 없기 때문이다. 외부에 안 열면 그만큼 안전하다.
     environment:
@@ -188,6 +214,7 @@ services:
     image: registry.librechat.ai/librechat-ai/librechat-admin-panel:1.1.0
     container_name: librechat-admin-local
     restart: unless-stopped
+    logging: *default-logging
     ports:
       # 공식 기본 포트는 3000이지만, React/Next.js 개발 서버가 흔히 3000을 쓰므로 충돌을 피해 다른 포트를 쓴다.
       # 본체와 같은 이유로 127.0.0.1에만 연다.

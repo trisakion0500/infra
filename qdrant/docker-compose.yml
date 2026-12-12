@@ -14,6 +14,18 @@ services:
     container_name: qdrant-local
     # 컨테이너가 비정상 종료되면 자동 재시작. 단, 사용자가 명시적으로 stop한 경우는 재시작하지 않음
     restart: unless-stopped
+    # 로그 크기 제한. Docker 기본값은 컨테이너가 출력한 로그(`docker logs`로 보는 그 로그)를
+    # 파일 하나에 제한 없이 계속 쌓아서, 오래 켜 두면 디스크를 계속 차지한다.
+    #   driver: json-file : Docker 기본 로그 방식(바꾸지 않고 명시만 함)
+    #   max-size: "10m"   : 로그 파일 하나가 10MB가 되면 새 파일로 넘어간다
+    #   max-file: "3"     : 파일을 3개까지만 두고 가장 오래된 것부터 지운다 → 컨테이너당 최대 약 30MB
+    # 값은 따옴표로 감싼 문자열로 쓴다(Docker가 이 옵션 값을 문자열로만 받음).
+    # 바꾼 뒤에는 `docker compose up -d`로 컨테이너를 다시 만들어야 적용된다(restart만으로는 안 바뀜).
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     ports:
       # REST API + 웹 대시보드 포트. 호스트:컨테이너 매핑이며, 컨테이너 쪽은 qdrant 기본값(6333)을
       # 그대로 쓰고 호스트 쪽만 .env의 QDRANT_PORT 값으로 매핑한다(redis/mysql과 동일한 방식).
