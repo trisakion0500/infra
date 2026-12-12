@@ -25,6 +25,14 @@
 
 모든 컨테이너는 로그 크기를 제한합니다(`logging:` 설정, 파일당 10MB × 최대 3개 = 컨테이너당 약 30MB). Docker 기본값은 로그를 제한 없이 쌓아서 오래 켜 두면 디스크를 계속 차지하기 때문입니다. 새 구성 요소를 추가할 때도 같은 설정을 넣으세요.
 
+**로그는 어디에 쌓이나요?**
+
+- **컨테이너 로그**(`docker logs <이름>`으로 보는 출력): Docker 내부의 `/var/lib/docker/containers/<컨테이너ID>/<컨테이너ID>-json.log` 파일에 저장됩니다. 이 레포의 로그 크기 제한은 이 파일에만 적용됩니다.
+- **볼륨 데이터**(DB 파일, 모델 파일 등): 역시 Docker 내부에 저장됩니다.
+- Windows의 Docker Desktop(WSL2)에서는 위 두 가지가 모두 가상 디스크 파일 하나(`C:\Users\<사용자>\AppData\Local\Docker\wsl\disk\docker_data.vhdx`) 안에 들어 있습니다. 이 파일은 안에서 데이터를 지워도 **자동으로 줄어들지 않습니다.**
+- **예외 - LibreChat 앱 로그**: LibreChat 자체가 쓰는 로그 파일은 `librechat-logs` 볼륨(컨테이너 안 `/app/logs`)에 따로 저장됩니다. 이 로그는 위의 `logging:` 크기 제한을 받지 않습니다.
+- `logging:` 설정을 바꾼 뒤에는 `docker compose up -d`로 컨테이너를 다시 만들어야 적용됩니다. 이때 기존 `docker logs` 기록은 사라지지만 볼륨 데이터는 그대로 남습니다.
+
 ## 폴더 구조 원칙
 
 - 폴더 하나 = 인프라 구성 요소 하나 (예: `redis/`, 추후 필요 시 `mongo/` 등)
