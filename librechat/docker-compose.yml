@@ -101,7 +101,7 @@ services:
   # 이 레포의 qdrant/와는 별개다: LibreChat의 rag_api가 Qdrant를 지원하지 않아 LibreChat 전용으로 둔다.
   vectordb:
     # LibreChat v0.8.9 공식 docker-compose.yml과 같은 버전 (pgvector 0.8.0 + PostgreSQL 15)
-    image: pgvector/pgvector:0.8.0-pg15-trixie
+    image: pgvector/pgvector:0.8.7-pg15-trixie
     container_name: librechat-vectordb-local
     restart: unless-stopped
     logging: *default-logging
