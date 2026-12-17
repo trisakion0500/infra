@@ -1,0 +1,44 @@
+# Dependabot 설정
+#
+# Dependabot은 GitHub이 제공하는 봇입니다. 각 폴더의 docker-compose.yml에 적힌
+# 이미지 버전(예: qdrant/qdrant:v1.11.0)을 확인해서, 새 버전이 있으면
+# 버전 숫자를 고친 PR(변경 제안)을 자동으로 올려 줍니다.
+# 이 파일은 GitHub에 푸시하면 적용됩니다. 따로 설치하거나 실행할 것은 없습니다.
+#
+# [주의 1] PR을 병합해도 내 PC에서 실행 중인 컨테이너는 바뀌지 않습니다.
+#   병합 후 직접 실행해야 합니다:
+#     git pull
+#     cd <구성 요소 폴더>
+#     docker compose up -d
+#
+# [주의 2] 병합하기 전에 릴리스 노트를 확인하세요. 특히:
+#   - Meilisearch, pgvector: 버전이 바뀌면 기존 볼륨 데이터를 못 읽을 수 있습니다.
+#   - LibreChat 본체 / rag_api / admin-panel: 서로 맞는 버전인지 확인하세요.
+#
+# [참고] mongo:7.0, mysql:8.4처럼 짧은 태그는 이름이 그대로인 채 내용만
+#   갱신되므로 패치 업데이트 PR이 오지 않습니다. 직접 받으세요:
+#     docker compose pull
+#     docker compose up -d
+
+# 설정 파일 형식의 버전입니다. 항상 2를 씁니다.
+version: 2
+
+updates:
+  # 검사할 대상의 종류. docker-compose.yml의 image: 줄을 검사합니다.
+  - package-ecosystem: "docker-compose"
+
+    # 검사할 폴더. "/*"는 레포 바로 아래의 모든 폴더(redis/, mysql/ 등)라는 뜻입니다.
+    # 새 구성 요소 폴더를 추가해도 이 파일을 고칠 필요가 없습니다.
+    directories:
+      - "/*"
+
+    # 확인 주기. 로컬 개발용이라 급하지 않으므로 한 달에 한 번만 확인합니다.
+    schedule:
+      interval: "monthly"
+
+    # PR을 만들지 않을 업데이트.
+    # 메이저 업그레이드(맨 앞 숫자가 바뀌는 것, 예: mongo 7 -> 8)는 DB 데이터를
+    # 옮기는 작업이 필요할 수 있어서 자동 제안을 받지 않고 직접 판단합니다.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
