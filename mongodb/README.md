@@ -16,6 +16,7 @@ MongoDB는 **문서(document) 지향 NoSQL 데이터베이스**입니다. 테이
 - **인증**: `.env`의 `MONGO_ROOT_USERNAME` / `MONGO_ROOT_PASSWORD`로 관리자 계정 인증 강제
 - **앱 계정**: `init/01-create-app-user.js`가 최초 기동 시 `MONGO_APP_DATABASE`(메인)와 `MONGO_APP_DATABASE_LOG`(로그) 두 데이터베이스에 **각각 독립적으로** non-root 계정을 생성한다(메인은 `MONGO_APP_USERNAME`/`MONGO_APP_PASSWORD`, 로그는 `MONGO_APP_USERNAME_LOG`/`MONGO_APP_PASSWORD_LOG` — 아이디/비밀번호가 서로 달라도 되고, 같게 두고 싶으면 두 값을 같게 채우면 된다). MongoDB 계정은 MySQL과 달리 특정 DB에 종속되어 만들어지므로(그 DB가 곧 `authSource`), 한 계정이 두 DB에 role만 걸치는 방식 대신 DB마다 계정을 따로 둬서 한쪽 DB(계정 포함)를 지우거나 재생성해도, 혹은 한쪽 계정 정보가 유출돼도 다른 쪽 접근에 영향이 없도록 했다.
 - **LibreChat 계정**: `init/02-create-librechat-user.js`가 같은 방식으로 `MONGO_LIBRECHAT_DATABASE`(기본 `librechat`) DB에 LibreChat 전용 계정을 만든다. 자세한 내용은 아래 "LibreChat 전용 계정" 참고.
+- **E2E 테스트 계정**: `init/03-create-app-e2e-user.js`가 같은 방식으로 `MONGO_APP_E2E_DATABASE`(메인)와 `MONGO_APP_E2E_DATABASE_LOG`(로그) DB에 테스트 전용 계정을 만든다. 자세한 내용은 아래 "E2E 테스트 전용 계정" 참고.
 - **Replica Set**: single-node replica set(`rs0`)으로 초기화되어 있다. 노드가 1개뿐이어도 트랜잭션(multi-document transaction), change streams(컬렉션 변경 실시간 구독) 같은 기능을 쓰려면 replica set이어야 한다. `mongodb-init-replset` 컨테이너가 `mongodb`가 healthy해진 뒤 `rs.initiate()`를 1회 실행하고 종료된다(`docker compose ps`에 `Exited (0)`으로 보여도 정상).
 - **keyFile**: auth(계정 인증)와 replica set을 같이 켜면 MongoDB가 멤버 간 내부 인증용 키파일을 요구한다(멤버가 1개뿐이어도 마찬가지). `mongodb-keyfile-init` 컨테이너가 `mongodb`보다 먼저 떠서 랜덤 키를 생성하고 `mongodb` 유저 소유·600 이하 권한으로 맞춘 뒤 종료된다(`Exited (0)` 정상). 이 컨테이너가 도는 이유는 Windows에서 바인드 마운트로는 Linux 파일 권한/소유권을 맞출 수 없기 때문 — 그래서 named volume(`mongodb-keyfile`) 안에서 만든다.
 - **데이터 저장**: `mongodb-data` named volume (컨테이너 재생성 후에도 유지)
@@ -40,6 +41,12 @@ MONGO_APP_USERNAME=app
 MONGO_APP_PASSWORD=changeme
 MONGO_APP_USERNAME_LOG=app_log
 MONGO_APP_PASSWORD_LOG=changeme2
+MONGO_APP_E2E_DATABASE=app_e2e
+MONGO_APP_E2E_DATABASE_LOG=app_e2e_log
+MONGO_APP_E2E_USERNAME=app_e2e
+MONGO_APP_E2E_PASSWORD=changeme
+MONGO_APP_E2E_USERNAME_LOG=app_e2e_log
+MONGO_APP_E2E_PASSWORD_LOG=changeme2
 MONGO_LIBRECHAT_DATABASE=librechat
 MONGO_LIBRECHAT_USERNAME=librechat
 MONGO_LIBRECHAT_PASSWORD=changeme3
@@ -317,6 +324,46 @@ LibreChat은 컨테이너 안에서 돌기 때문에 `127.0.0.1`이 아니라 `h
 ```
 mongodb://librechat:<LIBRECHAT_비밀번호>@host.docker.internal:27017/librechat?authSource=librechat&directConnection=true
 ```
+
+## E2E 테스트 전용 계정
+
+E2E 테스트(앱을 처음부터 끝까지 실제처럼 돌려보는 자동 테스트)는 데이터를 마음대로 넣고 지웁니다. 개발용 DB에서 돌리면 쓰던 데이터가 사라질 수 있으므로, **테스트 전용 DB(메인/로그)와 그 DB에만 권한이 있는 계정**을 따로 둡니다.
+
+`.env`의 `MONGO_APP_E2E_*` 값으로 만들어지며, DB 이름은 개발용(`MONGO_APP_DATABASE`, `MONGO_APP_DATABASE_LOG`)과 **반드시 다르게** 지정하세요.
+
+### 처음 띄우는 경우 (볼륨이 비어있을 때)
+
+`init/03-create-app-e2e-user.js`가 자동으로 생성합니다. 따로 할 일이 없습니다.
+
+### 이미 띄워 쓰고 있는 경우 (볼륨에 데이터가 있을 때)
+
+`init/` 스크립트가 자동 실행되지 않으므로 직접 한 번 실행합니다. `.env`에 `MONGO_APP_E2E_*` 값을 먼저 넣은 뒤 아래를 실행하세요(PowerShell). 기존 데이터는 그대로 유지됩니다.
+
+```powershell
+# 1. 컨테이너를 다시 만들어 .env의 새 값을 컨테이너에 전달 (--wait: healthy가 될 때까지 기다림)
+docker compose up -d --wait mongodb
+
+# 2. 계정 생성 스크립트를 관리자 계정으로 1회 실행
+docker compose exec mongodb sh -c 'mongosh --quiet -u $MONGO_INITDB_ROOT_USERNAME -p $MONGO_INITDB_ROOT_PASSWORD --authenticationDatabase admin /docker-entrypoint-initdb.d/03-create-app-e2e-user.js'
+```
+
+`[init] ... 계정 생성 완료`가 나오면 성공입니다. `already exists` 에러는 이미 만들어져 있다는 뜻입니다.
+
+<details>
+<summary>명령어 설명</summary>
+
+-   ```
+    sh -c '...'                      컨테이너 안의 셸에서 따옴표 안의 명령을 실행.
+                                     작은따옴표로 감싸야 $MONGO_... 를 PowerShell이 아니라
+                                     컨테이너가 해석해서, 비밀번호를 직접 입력하지 않아도 됨
+    /docker-entrypoint-initdb.d/...  init/ 폴더가 컨테이너 안에 연결된 위치
+    ```
+
+</details>
+
+연결 문자열은 아래 "애플리케이션 연결 정보"와 같은 형식이며, `MONGO_APP_*` 대신 `MONGO_APP_E2E_*` 값을 넣으면 됩니다.
+
+참고: `readWrite` 권한으로는 컬렉션 삭제(`drop()`)와 문서 삭제(`deleteMany()`)는 되지만, DB 통째 삭제(`dropDatabase()`)는 거부됩니다. 테스트 정리는 컬렉션 단위로 하세요.
 
 ## 애플리케이션 연결 정보
 
