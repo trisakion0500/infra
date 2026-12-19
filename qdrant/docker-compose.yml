@@ -9,7 +9,7 @@ services:
     # 특정 버전으로 고정. latest를 쓰면 재현성이 떨어지고(팀원마다 다른 버전을 받을 수 있음),
     # 예고 없이 API가 바뀌었을 때 원인 파악이 어려워지므로 버전을 명시한다.
     # 새 버전으로 올리고 싶으면 이 태그를 바꾼 뒤 `docker compose up -d`로 재생성하면 된다.
-    image: qdrant/qdrant:v1.11.0
+    image: qdrant/qdrant:v1.20.3
     # 컨테이너 이름을 고정하여 docker ps, docker logs 등에서 식별하기 쉽게 함
     container_name: qdrant-local
     # 컨테이너가 비정상 종료되면 자동 재시작. 단, 사용자가 명시적으로 stop한 경우는 재시작하지 않음
