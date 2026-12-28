@@ -11,7 +11,7 @@ Qdrant는 **벡터(vector) 검색 전용 데이터베이스**입니다. 텍스�
 
 ## 구성
 
-- **이미지**: `qdrant/qdrant:v1.11.0`
+- **이미지**: `qdrant/qdrant:v1.20.3`
 - **포트**: 호스트 `127.0.0.1:6333`(REST API + 웹 대시보드) / `127.0.0.1:6334`(gRPC API) ↔ 컨테이너 동일 포트. **이 PC에서만** 접속 가능합니다(같은 네트워크의 다른 PC에서는 접속 불가). 다른 Docker 컨테이너에서는 `host.docker.internal:6333`으로 접속합니다.
 - **인증**: `.env`의 `QDRANT_API_KEY`로 API 키 인증 강제
 - **데이터 저장**: `qdrant-data` named volume (컨테이너 재생성 후에도 유지)
@@ -57,7 +57,7 @@ type .env
 docker compose up -d
 ```
 
-`-d`는 백그라운드(데몬) 실행입니다. 처음 실행하면 `qdrant/qdrant:v1.11.0` 이미지를 자동으로 다운로드합니다.
+`-d`는 백그라운드(데몬) 실행입니다. 처음 실행하면 `qdrant/qdrant:v1.20.3` 이미지를 자동으로 다운로드합니다.
 
 ### 4. 상태 확인
 
@@ -287,4 +287,4 @@ qdrant = QdrantClient(
 
 - `.env`의 `QDRANT_API_KEY`는 개발용 예시 값입니다. 운영 환경에서는 반드시 더 강한 값으로 교체하세요.
 - `.env` 파일은 git에 커밋하지 않는 것을 권장합니다(`.gitignore`에 추가).
-- 이미지 버전(`v1.11.0`)을 올리기 전에는 [Qdrant 공식 릴리스 노트](https://github.com/qdrant/qdrant/releases)에서 breaking change 여부를 확인하는 것을 권장합니다.
+- 이미지 버전(`v1.20.3`)을 올리기 전에는 [Qdrant 공식 릴리스 노트](https://github.com/qdrant/qdrant/releases)에서 breaking change 여부를 확인하는 것을 권장합니다.

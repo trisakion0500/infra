@@ -12,7 +12,9 @@
 #     docker compose up -d
 #
 # [주의 2] 병합하기 전에 릴리스 노트를 확인하세요. 특히:
-#   - Meilisearch, pgvector: 버전이 바뀌면 기존 볼륨 데이터를 못 읽을 수 있습니다.
+#   - Meilisearch, pgvector: 자동 PR을 받지 않습니다(아래 ignore 참고).
+#     LibreChat 공식 docker-compose.yml의 버전에 맞춰 두므로, LibreChat을 올릴 때
+#     직접 같이 올립니다. 버전이 바뀌면 기존 볼륨 데이터를 못 읽을 수 있습니다.
 #   - LibreChat 본체 / rag_api / admin-panel: 서로 맞는 버전인지 확인하세요.
 #
 # [참고] mongo:7.0, mysql:8.4처럼 짧은 태그는 이름이 그대로인 채 내용만
@@ -42,3 +44,7 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      # Meilisearch, pgvector는 LibreChat 공식 docker-compose.yml의 버전에 맞춰 두므로,
+      # LibreChat을 올릴 때 직접 같이 올립니다. update-types를 적지 않으면 모든 버전을 제외합니다.
+      - dependency-name: "getmeili/meilisearch"
+      - dependency-name: "pgvector/pgvector"
