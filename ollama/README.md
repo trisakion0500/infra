@@ -11,7 +11,7 @@ Ollama는 **LLM(대규모 언어 모델)을 내 PC에서 실행해 주는 서버
 
 ## 구성
 
-- **이미지**: `ollama/ollama:0.40.22`
+- **이미지**: `ollama/ollama` (지금 쓰는 버전은 `docker-compose.yml`의 `image:` 줄을 보세요)
 - **포트**: 호스트 `127.0.0.1:11434` ↔ 컨테이너 `11434`
 - **GPU**: NVIDIA GPU 전체를 컨테이너에 연결 (`deploy.resources.reservations.devices`)
 - **인증 없음**: Ollama 자체에 인증 기능이 없습니다. 그래서 포트를 `127.0.0.1`에만 열어 **이 PC에서만** 접속할 수 있게 했습니다 (이 레포의 다른 구성 요소도 모두 같은 방식으로 `127.0.0.1`에만 열려 있습니다).
@@ -55,7 +55,7 @@ cd infra\ollama
 docker compose up -d
 ```
 
-처음 실행하면 `ollama/ollama:0.40.22` 이미지(수 GB)를 내려받으므로 시간이 걸립니다.
+처음 실행하면 `ollama/ollama` 이미지(수 GB)를 내려받으므로 시간이 걸립니다.
 
 ### 3. 상태 확인
 
@@ -336,4 +336,4 @@ print(res.choices[0].message.content)
 
 - **Docker 컨테이너(다른 compose 프로젝트) 안의 앱에서 접속할 때는** `127.0.0.1`이 그 컨테이너 자신을 가리킵니다. 그래서 `http://host.docker.internal:11434`로 접속해야 합니다.
 - 모델이 GPU 메모리에 올라가 있는 동안에는 VRAM을 차지합니다. 기본적으로 마지막 요청 후 5분이 지나면 메모리에서 내려갑니다. 게임처럼 GPU를 쓰는 다른 작업이 느려지면 `docker exec ollama-local ollama stop <모델>`로 바로 내릴 수 있습니다.
-- 이미지 버전(`0.40.22`)을 올리기 전에는 [Ollama 릴리스 노트](https://github.com/ollama/ollama/releases)를 확인하는 것을 권장합니다.
+- 이미지 버전(`docker-compose.yml`의 `image:` 줄)을 올리기 전에는 [Ollama 릴리스 노트](https://github.com/ollama/ollama/releases)를 확인하는 것을 권장합니다.
