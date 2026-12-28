@@ -18,7 +18,9 @@
 #   - Qdrant: 자동 PR을 받지 않습니다(아래 ignore 참고).
 #     마이너 버전을 한 단계씩 올려야 하고(예: v1.20 -> v1.21 -> v1.22),
 #     건너뛰면 기존 볼륨 데이터를 못 읽을 수 있어서 직접 올립니다.
-#   - LibreChat 본체 / rag_api / admin-panel: 서로 맞는 버전인지 확인하세요.
+#   - LibreChat 본체 / rag_api / admin-panel: 자동 PR을 받지 않습니다(아래 ignore 참고).
+#     registry.librechat.ai에 있는 이미지라 Dependabot이 조회하지 못합니다.
+#     서로 맞는 버전인지 확인하고, LibreChat을 올릴 때 직접 같이 올립니다.
 #
 # [참고] mongo:7.0, mysql:8.4처럼 짧은 태그는 이름이 그대로인 채 내용만
 #   갱신되므로 패치 업데이트 PR이 오지 않습니다. 직접 받으세요:
@@ -54,3 +56,9 @@ updates:
       # Qdrant는 마이너 버전을 한 단계씩 올려야 하고, 건너뛰면 기존 볼륨 데이터를
       # 못 읽을 수 있어서 직접 올립니다. update-types가 없으므로 모든 버전을 제외합니다.
       - dependency-name: "qdrant/qdrant"
+      # LibreChat 본체 / rag_api / admin-panel 이미지는 registry.librechat.ai에 있는데,
+      # Dependabot 서버가 이곳에 접속할 수 없어서(403) 매번 실행이 실패로 표시됩니다.
+      # 어차피 PR을 받을 수 없으므로 제외하고, LibreChat을 올릴 때 직접 같이 올립니다.
+      - dependency-name: "librechat-ai/librechat"
+      - dependency-name: "librechat-ai/librechat-rag-api-dev-lite"
+      - dependency-name: "librechat-ai/librechat-admin-panel"
