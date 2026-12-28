@@ -257,6 +257,21 @@ docker exec librechat-local npm run user-stats          # 사용자별 대화/�
 
 `-it`는 질문에 답을 입력해야 하는 명령에 붙입니다. 빠지면 입력을 받지 못해 멈춥니다. 이렇게 만든 계정은 이메일 인증이 끝난 상태라 바로 로그인할 수 있습니다.
 
+### 비밀번호를 잊었을 때
+
+`.env`에서 비밀번호 찾기 기능이 꺼져 있고(`ALLOW_PASSWORD_RESET=false`) 이메일 발송 설정도 없어서, 이메일로 재설정 링크를 받을 수 없습니다. 대신 컨테이너 안의 재설정 스크립트로 새 비밀번호를 정합니다. 관리자 계정도 같은 방법으로 바꿀 수 있고, 대화 기록 등 데이터는 그대로 남습니다.
+
+```powershell
+# 가입한 이메일이 기억나지 않으면 먼저 목록을 확인
+docker exec librechat-local npm run list-users
+
+# 이메일 → 새 비밀번호 → 비밀번호 확인 순서로 물어봄
+docker exec -it librechat-local npm run reset-password
+```
+
+- **PowerShell이나 Windows Terminal 창에서 직접 실행하세요.** `-it`는 진짜 터미널 화면이 있어야 동작합니다. Claude Code 입력창의 `!` 실행이나 VS Code 작업(Task)처럼 입력을 주고받는 터미널이 없는 곳에서는 `cannot attach stdin to a TTY-enabled container because stdin is not a terminal` 오류가 납니다.
+- 바꾼 뒤 `http://localhost:3080`과 관리 화면(`http://localhost:3090`) 모두 새 비밀번호로 로그인합니다.
+
 ## localhost와 127.0.0.1
 
 `http://localhost:3080`과 `http://127.0.0.1:3080` **둘 다 접속됩니다.** `docker-compose.yml`에서 포트를 `127.0.0.1`에 열었고, `localhost`는 이 PC 안에서 `127.0.0.1`을 가리키는 이름이기 때문입니다.
