@@ -10,7 +10,7 @@ services:
     # 특정 버전으로 고정(qdrant와 같은 이유: 재현성, 예고 없는 변경 방지).
     # 새 버전으로 올리려면 이 태그를 바꾼 뒤 `docker compose up -d`로 재생성하면 된다.
     # 참고: 태그 뒤에 -rocm이 붙은 이미지는 AMD GPU용이다. NVIDIA는 붙지 않은 태그를 쓴다.
-    image: ollama/ollama:0.40.21
+    image: ollama/ollama:0.40.22
     # 컨테이너 이름을 고정하여 docker ps, docker logs 등에서 식별하기 쉽게 함
     container_name: ollama-local
     # 컨테이너가 비정상 종료되면 자동 재시작. 단, 사용자가 명시적으로 stop한 경우는 재시작하지 않음
