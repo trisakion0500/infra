@@ -14,6 +14,7 @@
 |---|---|---|
 | [`redis/`](./redis/README.md) | 로컬 개발용 Redis 서버 (인증, AOF 영속성, noeviction 정책 포함) | Docker Compose |
 | [`mysql/`](./mysql/README.md) | 로컬 개발용 MySQL 서버 (호스트 포트 3307 — 네이티브 MySQL의 3306과 충돌 방지) | Docker Compose |
+| [`postgres/`](./postgres/README.md) | 로컬 개발용 PostgreSQL 18 서버 (관리자/앱 계정 분리, 메인·로그 DB 2개) | Docker Compose |
 | [`qdrant/`](./qdrant/README.md) | 로컬 개발용 Qdrant 벡터(vector) 검색 DB (RAG/시맨틱 검색용) | Docker Compose |
 | [`mongodb/`](./mongodb/README.md) | 로컬 개발용 MongoDB 서버 (문서 지향 NoSQL DB) | Docker Compose |
 | [`ollama/`](./ollama/README.md) | 로컬 LLM 실행 서버 (NVIDIA GPU 사용, 127.0.0.1 전용) | Docker Compose |

@@ -1,0 +1,4 @@
+# 셸 스크립트는 항상 LF 줄바꿈으로 저장한다.
+# Windows git은 기본 설정(core.autocrlf=true)에서 받을 때 CRLF로 바꿀 수 있는데,
+# CRLF로 된 .sh는 컨테이너 안 bash가 실행하지 못한다(예: init 스크립트 실패).
+*.sh text eol=lf
