@@ -83,15 +83,32 @@ docker compose logs postgres
 `psql`은 PostgreSQL에 들어 있는 명령줄 접속 도구입니다. 내 PC에 따로 설치하지 않아도 컨테이너 안의 `psql`을 쓰면 됩니다.
 
 ```powershell
-# 앱 계정으로 메인 DB 접속 (비밀번호를 물어보면 .env의 POSTGRES_APP_PASSWORD 입력)
+# 앱 계정으로 메인 DB 접속
 docker exec -it postgres-local psql -h 127.0.0.1 -U app -d app
 
 # 관리자로 접속
 docker exec -it postgres-local psql -h 127.0.0.1 -U postgres -d postgres
 ```
 
-- `-h 127.0.0.1`: TCP로 접속합니다. 프로젝트(앱)가 접속하는 방식과 같아서 비밀번호까지 확인됩니다.
+- `-h 127.0.0.1`: TCP로 접속합니다. 이 명령은 **컨테이너 안에서** 실행되므로, 여기서 `127.0.0.1`은 컨테이너 자기 자신입니다.
 - `-U`: 접속할 계정, `-d`: 접속할 DB입니다.
+- **비밀번호를 묻지 않습니다.** postgres 공식 이미지는 컨테이너 안에서 소켓이나 `127.0.0.1`로 접속하면 비밀번호를 확인하지 않도록(`trust`) 설정되어 있습니다. 그래서 위 명령이 성공해도 **비밀번호가 맞다는 확인은 되지 않습니다.**
+
+### 컨테이너 밖에서 접속할 때는 비밀번호가 필요합니다
+
+내 PC의 프로젝트(`127.0.0.1:5432`)나 다른 Docker 컨테이너(`host.docker.internal:5432`)에서 접속하면, 서버 입장에서는 컨테이너 바깥 주소에서 온 접속입니다. 이때는 비밀번호를 확인합니다(`scram-sha-256`). 틀리면 `password authentication failed`로 거절됩니다.
+
+이 설정은 컨테이너 안의 `pg_hba.conf`(접속 허용 규칙 파일)에 들어 있습니다. 직접 보려면 아래 명령을 씁니다.
+
+```powershell
+docker exec postgres-local sh -c 'cat "$PGDATA/pg_hba.conf"'
+```
+
+앱 계정 비밀번호가 맞는지 확인하려면, 같은 이미지로 임시 컨테이너를 띄워 **밖에서** 접속해 봅니다. 비밀번호를 물어보면 `.env`의 `POSTGRES_APP_PASSWORD`를 입력합니다. `--rm`이라 끝나면 임시 컨테이너는 자동으로 지워집니다.
+
+```powershell
+docker run --rm -it postgres:18.7-bookworm psql -h host.docker.internal -p 5432 -U app -d app
+```
 - `-it`: 키보드 입력을 받는 대화형 모드입니다. Claude Code의 `!` 입력이나 VS Code Task처럼 터미널이 아닌 곳에서는 동작하지 않으니, PowerShell 또는 Windows Terminal 창에서 실행하세요.
 
 접속하면 `app=>` 프롬프트로 바뀌며, 이후 SQL을 자유롭게 입력할 수 있습니다. `\q` 또는 `Ctrl+D`로 빠져나가도 컨테이너는 계속 실행된 상태로 유지됩니다.
