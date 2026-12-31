@@ -1,0 +1,90 @@
+# =============================================================================
+# PostgreSQL 로컬 개발 환경용 Docker Compose 설정
+# .env 파일의 값들을 사용하여 postgres 컨테이너를 구성한다.
+# =============================================================================
+
+services:
+  postgres:
+    # PostgreSQL 18.7 (Debian bookworm 기반). 버전을 고정해서, 이미지가 갱신돼도
+    # 모르는 사이에 버전이 바뀌지 않게 한다.
+    # 주의: 18 → 19 같은 "메이저 버전"을 올릴 때는 숫자만 바꾸면 안 된다.
+    # 데이터 파일 형식이 달라서 데이터를 옮기는 작업이 필요하다(README의 "버전 올리기" 참고).
+    image: postgres:18.7-bookworm
+    # 컨테이너 이름을 고정하여 docker ps, docker logs 등에서 식별하기 쉽게 함
+    container_name: postgres-local
+    # 컨테이너가 비정상 종료되면 자동 재시작. 단, 사용자가 명시적으로 stop한 경우는 재시작하지 않음
+    restart: unless-stopped
+    # 로그 크기 제한. Docker 기본값은 컨테이너가 출력한 로그(`docker logs`로 보는 그 로그)를
+    # 파일 하나에 제한 없이 계속 쌓아서, 오래 켜 두면 디스크를 계속 차지한다.
+    #   driver: json-file : Docker 기본 로그 방식(바꾸지 않고 명시만 함)
+    #   max-size: "10m"   : 로그 파일 하나가 10MB가 되면 새 파일로 넘어간다
+    #   max-file: "3"     : 파일을 3개까지만 두고 가장 오래된 것부터 지운다 → 컨테이너당 최대 약 30MB
+    # 값은 따옴표로 감싼 문자열로 쓴다(Docker가 이 옵션 값을 문자열로만 받음).
+    # 바꾼 뒤에는 `docker compose up -d`로 컨테이너를 다시 만들어야 적용된다(restart만으로는 안 바뀜).
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    # 컨테이너 내부 환경 변수. postgres 공식 이미지가 최초 기동(데이터 폴더가 비어 있을 때)에만 읽어서
+    # 관리자 계정 생성, 데이터 폴더 초기화(initdb)를 자동으로 수행한다.
+    # 주의: 볼륨에 데이터가 이미 있는 상태(재기동)에서는 이 값들이 다시 적용되지 않는다
+    # (즉, 비밀번호를 바꾸고 싶으면 볼륨을 지우고 새로 초기화하거나 접속해서 ALTER ROLE로 직접 바꿔야 함)
+    environment:
+      # 관리자(슈퍼유저) 계정. postgres 이미지가 직접 읽는 변수 이름이 POSTGRES_USER/POSTGRES_PASSWORD라서,
+      # .env의 POSTGRES_ADMIN_* 값을 이 이름으로 넘겨준다.
+      POSTGRES_USER: ${POSTGRES_ADMIN_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD}
+      # 관리자가 처음 접속할 기본 DB. 지정하지 않으면 관리자 계정 이름과 같은 DB가 하나 더 생기므로,
+      # PostgreSQL 기본 DB인 postgres로 고정한다(앱 DB는 아래 init 스크립트가 따로 만든다).
+      POSTGRES_DB: postgres
+      # 새 DB의 기본 인코딩을 UTF8로 정한다(initdb에 넘기는 옵션).
+      # 이 이미지는 원래 UTF8이 기본이지만, 바뀌더라도 항상 UTF8이 되도록 명시해 둔다.
+      POSTGRES_INITDB_ARGS: --encoding=UTF8
+      # 아래 4개는 postgres 이미지가 읽는 변수가 아니라, init/01-create-app-dbs.sh 스크립트가
+      # 컨테이너 안에서 자기 환경 변수로 읽어 앱 계정과 DB 2개를 만드는 데 쓴다.
+      POSTGRES_APP_USER: ${POSTGRES_APP_USER}
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD}
+      POSTGRES_DATABASE: ${POSTGRES_DATABASE}
+      POSTGRES_DATABASE_LOG: ${POSTGRES_DATABASE_LOG}
+    ports:
+      # 호스트:컨테이너 포트 매핑. 컨테이너 내부는 PostgreSQL 기본 포트(5432) 그대로 두고,
+      # 호스트 쪽은 .env의 POSTGRES_PORT(기본 5432)로 연다.
+      # 앞의 127.0.0.1: 이 PC에서만 접속 가능하게 묶는다. 이게 없으면 0.0.0.0(모든 네트워크)으로 열려서
+      # 같은 와이파이/사내망의 다른 PC도 접속을 시도할 수 있다. 이 PC의 프로젝트(127.0.0.1)와
+      # 다른 컨테이너(host.docker.internal)에서의 접속은 그대로 된다.
+      - "127.0.0.1:${POSTGRES_PORT}:5432"
+    volumes:
+      # named volume을 컨테이너의 /var/lib/postgresql 에 마운트하여 컨테이너 재생성 이후에도 데이터 보존.
+      # 주의: PostgreSQL 18 이미지부터 데이터 폴더(PGDATA)가 /var/lib/postgresql/data 에서
+      # /var/lib/postgresql/18/docker 로 바뀌었다(가운데 "18"이 메이저 버전).
+      # 예전처럼 /var/lib/postgresql/data 에 마운트하면 실제 데이터는 그 바깥(18/docker)에 쌓여서
+      # 볼륨에 저장되지 않고, 컨테이너를 다시 만들면 데이터가 사라진다.
+      # 그래서 한 단계 위인 /var/lib/postgresql 전체를 마운트한다. 이렇게 하면 나중에 메이저 버전을
+      # 올릴 때 18/ 과 19/ 폴더를 같은 볼륨 안에 나란히 둘 수 있다(이미지 공식 안내 방식).
+      - postgres-data:/var/lib/postgresql
+      # /docker-entrypoint-initdb.d/ 는 postgres 이미지 안에 원래부터 존재하는 폴더(기본은 비어있음).
+      # 이미지에 내장된 entrypoint 스크립트가 "데이터 폴더가 완전히 비어있는 최초 기동"에만,
+      # 이 폴더 안의 파일을 파일명 순서(알파벳/숫자 순 정렬)대로 전부 실행한다.
+      # 확장자별 처리 방식: .sh는 셸 스크립트로 실행, .sql/.sql.gz/.sql.xz/.sql.zst는 SQL로 실행,
+      # 그 외 확장자는 무시하고 넘어감. 하위 폴더는 들어가지 않음.
+      # 이미 초기화된 볼륨이 있는 상태로 재기동/재시작하면 이 폴더의 파일들은 다시 실행되지 않는다
+      # (다시 실행하려면 docker compose down -v로 볼륨을 지우고 up -d로 새로 초기화해야 함).
+      - ./init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # pg_isready로 서버가 접속을 받을 준비가 됐는지 확인한다.
+      # -h 127.0.0.1 을 꼭 붙이는 이유: 최초 초기화 중에는 init 스크립트를 돌리려고 "임시 서버"가 잠깐 뜨는데,
+      # 이 임시 서버는 소켓 파일로만 접속을 받고 TCP(127.0.0.1)는 열지 않는다.
+      # -h 없이 확인하면 이 임시 서버를 "준비 완료"로 잘못 보고, 초기화가 끝나기 전에 healthy가 될 수 있다.
+      # TCP로 확인하면 초기화가 끝나고 진짜 서버가 뜬 뒤에만 성공한다.
+      # $${POSTGRES_USER}: $$는 compose가 값을 바꾸지 않고 컨테이너 안 셸에 $ 하나로 넘기라는 뜻이다.
+      # 컨테이너 안의 환경 변수(관리자 계정 이름)를 그대로 쓴다.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432 -U \"$${POSTGRES_USER}\" -d postgres"]
+      interval: 5s    # 5초마다 헬스체크 실행
+      timeout: 3s     # 응답을 3초까지 대기, 초과 시 실패로 간주
+      retries: 10     # 최초 초기화(계정/DB 생성)에 시간이 걸릴 수 있어 재시도 횟수를 넉넉히 줌
+      start_period: 30s  # 컨테이너 시작 후 30초 동안은 실패해도 unhealthy로 세지 않음(초기화 시간 확보)
+
+volumes:
+  # postgres-data 볼륨 정의. 실제 저장 위치는 Docker가 관리(named volume)
+  postgres-data:
